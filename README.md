@@ -285,6 +285,15 @@ himalaya account check
 ### agent-skills commands in pi
 
 `npx skills add addyosmani/agent-skills` installs only the skills. In Claude Code, the agent-skills plugin also provides one command per lifecycle phase (`/spec`, `/plan`, `/build`, `/test`, `/review`, `/code-simplify`, `/ship`, `/webperf`, `/constraints`), the reviewer personas that `/ship` and `/webperf` run, and the shared `references/` the skills link to. `agent-skills-pi` gives pi the same set. It fetches upstream at the commit in `agents/.agents/.skill-lock.json` and generates:
+### Worktrees
+
+Every checkout besides a repository's main one is a worktrunk worktree, at the `worktree-path` in `worktrunk/.config/worktrunk/config.toml`, so each one gets the repository's hooks. `~/AGENTS.md` tells agents to use `wt` for every checkout, other people's PRs included (`wt switch pr:<N>`). The tools that create worktrees themselves go through it too:
+
+- **Claude Code:** worktrunk's plugin (declared in its settings; on a new machine, `claude plugin install worktrunk@worktrunk`) routes its `WorktreeCreate` and `WorktreeRemove` hooks through `wt`.
+- **pi-subagents:** `pi/.pi/agent/extensions/subagent/config.json` sets `worktreeProvider` to `worktrunk`, so managed worktrees fail rather than fall back to plain Git.
+- **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
+- **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
+
 
 - the commands as prompt templates in `pi/.pi/agent/prompts/`, with short notes that map Claude Code terms to pi;
 - the personas as [pi-subagents](https://github.com/nicobailon/pi-subagents) agents in `pi/.pi/agent/agents/`, so `/ship` runs them in parallel as Claude Code does;

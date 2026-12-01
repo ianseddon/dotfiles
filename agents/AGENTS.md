@@ -18,5 +18,6 @@ These apply to documentation, code comments, commit and PR messages, and replies
 * When making technical decisions, do not give too much weight to development cost. Instead, prefer quality, simplicity, robustness, scalability, and long-term maintainability.
 * When fixing bugs, ALWAYS start by reproducing the bug in an E2E setting as closely aligned with how an end user would experience it.
 * When end-to-end testing, be picky about the UI you see and be obsessed with pixel perfection. If something clearly looks off, even if it is not directly related to what you are doing, try to get it fixed along the way.
+* Check out every branch as a worktrunk worktree: `wt switch <branch>`, `wt switch pr:<N>` for any PR (other people's too), and `wt remove` when done; the `worktrunk` skill covers which worktree a command acts on. `git worktree add`, `gh pr checkout` and switching branches inside an existing checkout bypass worktrunk's paths and hooks, so never use them.
 * Apply the same high standard to engineering excellence: particularly linting, test failures, and test flakiness. Follow the Boy Scout Rule and always leave the code cleaner than you found it.
 

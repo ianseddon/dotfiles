@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""session-digest: condense a pi session log into something a retro can read.
+
+Usage:
+  session-digest [SESSION]              summary and turn overview
+                                        (default SESSION: $PI_SESSION_FILE)
+  session-digest SESSION --turn K       timeline of turn K
+  session-digest SESSION --calls A-B    timeline of tool calls #A to #B
+  session-digest SESSION --call N       full arguments and result of call #N
+  session-digest SESSION --conversation [A-B]
+                                        full prompts and replies, no tool calls
+                                        (optionally only turns A to B)
+  session-digest SESSION --grep REGEX   calls, replies, and thinking that match
+  session-digest --list [N] [--cwd D]   the N most recent sessions (default 20)
+
+SESSION is a .jsonl path or a session ID prefix. A turn starts at each user
+prompt; turn 0 is anything before the first one. pi sessions are trees: a
+rewind starts a new branch from an earlier entry. The digest follows the active
+branch, from the last entry back to the root, and counts the abandoned ones.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, NoReturn
+
+Entry = dict[str, Any]
+
+SESSIONS_DIR = Path.home() / ".pi" / "agent" / "sessions"
+
+TEST_PATH_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs)/"
+    + r"|[._-](test|spec)\.[a-z0-9]+$"
+    + r"|(^|/)test_[^/]*\.py$"
+    + r"|_test\.(go|py|exs?)$"
+)
+DOC_SUFFIXES = (".md", ".mdx", ".txt", ".rst")
+# A path-like token in a shell command, e.g. 'src/a.test.ts' or /repo/tests/x.py.
+PATH_TOKEN_RE = re.compile(r"[\w@.()\[\]/-]+\.[A-Za-z0-9]+")
+# A script inside the command writes files: every test path it names counts.
+SCRIPT_WRITE_RE = re.compile(
+    r"open\([^)]*['\"][wa]|\.write_text\(|writeFileSync|fs\.writeFile"
+)
+# A shell segment that writes the files it names, as opposed to reading them.
+SEGMENT_WRITE_RE = re.compile(
+    r"\bsed\s+-i|\bperl\s+-i|\btee\b|\bgit\s+(rm|mv)\b|^\s*(rm|mv|cp)\s"
+)
+# The target of a shell redirect: '> file' or '>> file'.
+REDIRECT_RE = re.compile(r"(?<![0-9&])>>?\s*['\"]?([^\s'\";|&]+)")
+SEGMENT_SPLIT_RE = re.compile(r"\n|;|&&|\|\||\|")
+SKILL_PATH_RE = re.compile(r"(?:^|/)([^/]+)/SKILL\.md$")
+
+TEXT_WIDTH = 240
+PROMPT_WIDTH = 200
+FULL_PROMPT_WIDTH = 4000
+ARGS_WIDTH = 160
+MAX_LISTED = 25
+
+
+@dataclass
+class ToolCall:
+    number: int
+    turn: int
+    name: str
+    arguments: Entry
+    result_chars: int = 0
+    is_error: bool = False
+    duration_ms: int | None = None
+    result_text: str = ""
+
+
+@dataclass
+class Event:
+    """One line of the timeline: a prompt, a reply, a tool call, or a session event."""
+
+    turn: int
+    kind: str  # user | assistant | thinking | call | shell | event
+    text: str = ""
+    call: ToolCall | None = None
+
+
+@dataclass
+class Turn:
+    number: int
+    prompt: str
+    calls: list[ToolCall] = field(default_factory=list)
+    output_tokens: int = 0
+    peak_context: int = 0
+
+
+@dataclass
+class Digest:
+    path: Path
+    entries: list[Entry]
+    branch: list[Entry]
+    abandoned_branches: int
+    events: list[Event] = field(default_factory=list)
+    calls: list[ToolCall] = field(default_factory=list)
+    turns: list[Turn] = field(default_factory=list)
+
+
+def die(message: str) -> NoReturn:
+    print(f"session-digest: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def one_line(text: str, width: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def human_size(count: int) -> str:
+    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)
+
+
+def resolve_session(spec: str | None) -> Path:
+    if spec is None:
+        current = os.environ.get("PI_SESSION_FILE")
+        if not current:
+            die("no SESSION given and $PI_SESSION_FILE is unset")
+        return Path(current)
+    if not spec.strip():
+        die("SESSION is empty; pass a .jsonl path or an ID prefix")
+    path = Path(spec).expanduser()
+    if path.is_file():
+        return path
+    matches = sorted(SESSIONS_DIR.glob(f"*/*_{spec}*.jsonl"))
+    if not matches:
+        die(f"no session file or ID prefix matches {spec!r}")
+    if len(matches) > 1:
+        listed = "\n  ".join(str(m) for m in matches[:10])
+        die(f"ID prefix {spec!r} is ambiguous:\n  {listed}")
+    return matches[0]
+
+
+def load_entries(path: Path) -> list[Entry]:
+    entries: list[Entry] = []
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if line:
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    return entries
+
+
+def active_branch(entries: list[Entry]) -> tuple[list[Entry], int]:
+    """Return the active branch in order, plus the number of abandoned leaves."""
+    by_id = {e["id"]: e for e in entries if "id" in e and e.get("type") != "session"}
+    if not by_id:
+        return [], 0
+    parents = {e.get("parentId") for e in by_id.values()}
+    leaves = [i for i in by_id if i not in parents]
+    leaf = next(e["id"] for e in reversed(entries) if e.get("id") in by_id)
+    branch: list[Entry] = []
+    cursor: str | None = leaf
+    while cursor in by_id:
+        branch.append(by_id[cursor])
+        cursor = by_id[cursor].get("parentId")
+    branch.reverse()
+    return branch, max(len(leaves) - 1, 0)
+
+
+def content_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            str(p.get("text", ""))
+            for p in content
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return ""
+
+
+def message_of(entry: Entry) -> Entry:
+    message = entry.get("message")
+    return message if isinstance(message, dict) else {}
+
+
+def build_digest(path: Path) -> Digest:
+    entries = load_entries(path)
+    branch, abandoned = active_branch(entries)
+    digest = Digest(path, entries, branch, abandoned)
+    turn = Turn(0, "(before the first prompt)")
+    digest.turns.append(turn)
+    by_call_id: dict[str, ToolCall] = {}
+
+    for entry in branch:
+        message = message_of(entry)
+        role = message.get("role")
+        kind = entry.get("type")
+        if role == "user":
+            text = content_text(message.get("content"))
+            turn = Turn(len(digest.turns), text)
+            digest.turns.append(turn)
+            digest.events.append(Event(turn.number, "user", text))
+        elif role == "assistant":
+            usage = message.get("usage") or {}
+            turn.output_tokens += int(usage.get("output", 0))
+            context = sum(
+                int(usage.get(k, 0)) for k in ("input", "cacheRead", "cacheWrite")
+            )
+            turn.peak_context = max(turn.peak_context, context)
+            for part in message.get("content") or []:
+                if part.get("type") == "text" and str(part.get("text", "")).strip():
+                    digest.events.append(
+                        Event(turn.number, "assistant", str(part["text"]))
+                    )
+                elif part.get("type") == "thinking" and part.get("thinking"):
+                    digest.events.append(
+                        Event(turn.number, "thinking", str(part["thinking"]))
+                    )
+                elif part.get("type") == "toolCall":
+                    call = ToolCall(
+                        number=len(digest.calls) + 1,
+                        turn=turn.number,
+                        name=str(part.get("name", "?")),
+                        arguments=part.get("arguments") or {},
+                    )
+                    digest.calls.append(call)
+                    turn.calls.append(call)
+                    by_call_id[str(part.get("id", ""))] = call
+                    digest.events.append(Event(turn.number, "call", call=call))
+        elif role == "toolResult":
+            call = by_call_id.get(str(message.get("toolCallId", "")))
+            if call:
+                call.result_text = content_text(message.get("content"))
+                call.result_chars = len(call.result_text)
+                call.is_error = bool(message.get("isError"))
+                call.duration_ms = message.get("durationMs")
+        elif role == "bashExecution":
+            command = str(message.get("command", ""))
+            digest.events.append(Event(turn.number, "shell", command))
+        elif kind == "compaction":
+            size = human_size(len(str(entry.get("summary", ""))))
+            digest.events.append(Event(turn.number, "event", f"compaction ({size})"))
+        elif kind == "model_change":
+            model = f"{entry.get('provider')}/{entry.get('modelId')}"
+            digest.events.append(Event(turn.number, "event", f"model {model}"))
+        elif kind == "context_edit":
+            digest.events.append(Event(turn.number, "event", "context edit"))
+    return digest
+
+
+def session_cwd(digest: Digest) -> str:
+    session = next((e for e in digest.entries if e.get("type") == "session"), {})
+    return str(session.get("cwd", ""))
+
+
+def short_path(path: str, cwd: str) -> str:
+    if cwd and path.startswith(cwd.rstrip("/") + "/"):
+        return path[len(cwd.rstrip("/")) + 1 :]
+    return path
+
+
+def is_test_path(path: str) -> bool:
+    return bool(TEST_PATH_RE.search(path)) and not path.endswith(DOC_SUFFIXES)
+
+
+def test_tokens(text: str) -> list[str]:
+    tokens = (t.strip("'\"()") for t in PATH_TOKEN_RE.findall(text))
+    return [t for t in tokens if is_test_path(t)]
+
+
+def bash_written_tests(call: ToolCall) -> list[str]:
+    """Test files a bash call most likely writes (a heuristic, not a parse)."""
+    if call.name != "bash":
+        return []
+    command = str(call.arguments.get("command", ""))
+    found = test_tokens(command) if SCRIPT_WRITE_RE.search(command) else []
+    for segment in SEGMENT_SPLIT_RE.split(command):
+        if SEGMENT_WRITE_RE.search(segment):
+            found += test_tokens(segment)
+        found += [t for t in REDIRECT_RE.findall(segment) if is_test_path(t)]
+    return list(dict.fromkeys(found))
+
+
+def merge_suffixes(touched: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Fold a relative path into the one longer path it ends with, if unique."""
+    merged: dict[str, list[str]] = {}
+    for path in sorted(touched, key=len, reverse=True):
+        homes = [p for p in merged if p.endswith("/" + path)]
+        if len(homes) == 1:
+            merged[homes[0]] += touched[path]
+        else:
+            merged[path] = list(touched[path])
+    return {p: merged[p] for p in touched if p in merged}
+
+
+def summarise_args(call: ToolCall, cwd: str) -> str:
+    args = call.arguments
+    if call.name == "bash" and "command" in args:
+        return one_line(str(args["command"]), ARGS_WIDTH)
+    if call.name == "read" and "path" in args:
+        window = ""
+        if "offset" in args or "limit" in args:
+            window = f" [{args.get('offset', 1)}+{args.get('limit', '')}]"
+        return f"{short_path(str(args['path']), cwd)}{window}"
+    if call.name in ("edit", "write") and "path" in args:
+        return short_path(str(args["path"]), cwd)
+    if call.name == "codemode" and "code" in args:
+        return one_line(str(args["code"]), ARGS_WIDTH)
+    return one_line(json.dumps(args, ensure_ascii=False), ARGS_WIDTH)
+
+
+def call_line(call: ToolCall, cwd: str) -> str:
+    seconds = (
+        f", {call.duration_ms / 1000:.1f}s" if call.duration_ms is not None else ""
+    )
+    error = ", ERROR" if call.is_error else ""
+    return (
+        f"#{call.number} {call.name}  {summarise_args(call, cwd)}"
+        + f"  → {human_size(call.result_chars)} chars{seconds}{error}"
+    )
+
+
+def print_capped(lines: list[str], hint: str) -> None:
+    for line in lines[:MAX_LISTED]:
+        print(line)
+    if len(lines) > MAX_LISTED:
+        print(f"  … {len(lines) - MAX_LISTED} more; {hint}")
+
+
+def print_header(digest: Digest) -> None:
+    names = [e["name"] for e in digest.entries if e.get("type") == "session_info"]
+    session = next((e for e in digest.entries if e.get("type") == "session"), {})
+    models: list[str] = []
+    for e in digest.branch:
+        if e.get("type") == "model_change":
+            model = f"{e.get('provider')}/{e.get('modelId')}"
+            if model not in models:
+                models.append(model)
+    stamps = [e["timestamp"] for e in digest.branch if "timestamp" in e]
+    print(f"session   {digest.path}")
+    print(f"id        {session.get('id', '?')}")
+    print(f"cwd       {session_cwd(digest) or '?'}  (paths below are relative to it)")
+    if names:
+        print(f"name      {names[-1]}")
+    if stamps:
+        print(f"span      {stamps[0]} → {stamps[-1]}")
+    print(f"models    {', '.join(models) or '?'}")
+    print(
+        f"branch    {len(digest.branch)} entries on the active branch, "
+        + f"{digest.abandoned_branches} abandoned branch(es)"
+    )
+
+
+def print_context_load(digest: Digest) -> None:
+    system = next(
+        (message_of(e) for e in digest.branch if message_of(e).get("role") == "system"),
+        {},
+    )
+    sections = system.get("sections") or {}
+    sizes = {k: len(v) for k, v in sections.items() if isinstance(v, str)}
+    if not sizes:
+        return
+    total = sum(sizes.values())
+    print(f"\n## System prompt ({human_size(total)} chars, ~{total // 4} tokens)")
+    for name, size in sorted(sizes.items(), key=lambda kv: -kv[1]):
+        print(f"  {name:<24} {human_size(size):>7}")
+
+
+def print_totals(digest: Digest) -> None:
+    output = sum(t.output_tokens for t in digest.turns)
+    peak = max((t.peak_context for t in digest.turns), default=0)
+    print("\n## Totals")
+    print(
+        f"  {len(digest.turns) - 1} user prompts, {len(digest.calls)} tool calls, "
+        + f"{output} output tokens, peak context {peak} tokens"
+    )
+    per_tool: dict[str, list[ToolCall]] = defaultdict(list)
+    for call in digest.calls:
+        per_tool[call.name].append(call)
+    for name, calls in sorted(per_tool.items(), key=lambda kv: -len(kv[1])):
+        errors = sum(c.is_error for c in calls)
+        chars = sum(c.result_chars for c in calls)
+        print(
+            f"  {name:<24} {len(calls):>4} calls  {errors:>3} errors  "
+            + f"{human_size(chars):>7} result chars"
+        )
+
+
+def print_files(digest: Digest, cwd: str) -> None:
+    skills: list[str] = []
+    for call in digest.calls:
+        match = SKILL_PATH_RE.search(str(call.arguments.get("path", "")))
+        if call.name == "read" and match and match.group(1) not in skills:
+            skills.append(match.group(1))
+    touched: dict[str, list[str]] = defaultdict(list)
+    for call in digest.calls:
+        if call.name in ("edit", "write") and "path" in call.arguments:
+            touched[short_path(str(call.arguments["path"]), cwd)].append(
+                f"#{call.number}"
+            )
+        for path in bash_written_tests(call):
+            touched[short_path(path, cwd)].append(f"#{call.number} (bash)")
+    touched = merge_suffixes(touched)
+    tests = [p for p in touched if is_test_path(p)]
+
+    available = available_skills(digest)
+    print("\n## Skills")
+    print(f"  read: {', '.join(skills) if skills else '(none)'}")
+    print(f"  available ({len(available)}): {', '.join(available) or '(unknown)'}")
+    print(f"\n## Test files touched ({len(tests)}; '(bash)' marks a guess)")
+    for path in tests:
+        print(f"  {path}  {', '.join(touched[path])}")
+    if not tests:
+        print("  (none found; check bash calls that write files)")
+    others = [f"  {p}  {', '.join(n)}" for p, n in touched.items() if p not in tests]
+    print(f"\n## Other files written or edited ({len(others)}; edit/write calls only)")
+    print_capped(others, "see --turn K for the rest")
+
+
+def print_highlights(digest: Digest, cwd: str) -> None:
+    largest = sorted(digest.calls, key=lambda c: -c.result_chars)[:8]
+    print("\n## Largest tool results")
+    for call in largest:
+        if call.result_chars:
+            print(f"  {call_line(call, cwd)}")
+    errors = [c for c in digest.calls if c.is_error]
+    print(f"\n## Failed tool calls ({len(errors)})")
+    lines: list[str] = []
+    for call in errors:
+        first = one_line(call.result_text.strip().split("\n")[0], ARGS_WIDTH)
+        lines.append(f"  T{call.turn} {call_line(call, cwd)}\n      {first}")
+    print_capped(lines, "the turn overview shows errors per turn")
+    keys = Counter(
+        (c.name, json.dumps(c.arguments, sort_keys=True)) for c in digest.calls
+    )
+    repeats = sorted(((k, n) for k, n in keys.items() if n > 1), key=lambda kv: -kv[1])
+    print(f"\n## Repeated identical calls ({len(repeats)})")
+    print_capped(
+        [f"  {n}× {name}  {one_line(args, ARGS_WIDTH)}" for (name, args), n in repeats],
+        "only the most repeated are shown",
+    )
+
+
+def print_turns(digest: Digest) -> None:
+    print("\n## Turns (drill in with --turn K or --calls A-B)")
+    for turn in digest.turns:
+        if turn.number == 0 and not turn.calls:
+            continue
+        span = (
+            f"#{turn.calls[0].number}-#{turn.calls[-1].number}" if turn.calls else "-"
+        )
+        errors = sum(c.is_error for c in turn.calls)
+        print(
+            f"T{turn.number:<3} {span:<12} {len(turn.calls):>4} calls {errors:>3} err "
+            + f"{human_size(turn.output_tokens):>6} out  "
+            + f"U {one_line(turn.prompt, PROMPT_WIDTH)}"
+        )
+
+
+def print_events(events: list[Event], cwd: str) -> None:
+    print("U user, A assistant, ! user shell, == session event")
+    for event in events:
+        if event.kind == "user":
+            print(f"\nT{event.turn} U  {one_line(event.text, FULL_PROMPT_WIDTH)}")
+        elif event.kind == "assistant":
+            print(f"A  {one_line(event.text, TEXT_WIDTH)}")
+        elif event.kind == "call" and event.call:
+            print(f"   {call_line(event.call, cwd)}")
+        elif event.kind == "shell":
+            print(f"!  {one_line(event.text, ARGS_WIDTH)}")
+        elif event.kind == "event":
+            print(f"== {event.text}")
+    if not events:
+        print("(nothing in this range)")
+
+
+def print_call(digest: Digest, number: int, cwd: str) -> None:
+    if not 1 <= number <= len(digest.calls):
+        die(f"tool call #{number} does not exist (1-{len(digest.calls)})")
+    call = digest.calls[number - 1]
+    print(f"T{call.turn} {call_line(call, cwd)}")
+    print("\n## Arguments")
+    print(json.dumps(call.arguments, indent=2, ensure_ascii=False))
+    print("\n## Result")
+    print(call.result_text)
+
+
+def print_conversation(digest: Digest, first: int, last: int) -> None:
+    for turn in digest.turns:
+        if not first <= turn.number <= last:
+            continue
+        replies = [
+            e.text
+            for e in digest.events
+            if e.turn == turn.number and e.kind == "assistant"
+        ]
+        if turn.number == 0 and not replies:
+            continue
+        print(f"\n## T{turn.number}  ({len(turn.calls)} tool calls)")
+        print(f"U  {turn.prompt.strip()}")
+        for reply in replies:
+            print(f"\nA  {reply.strip()}")
+
+
+def snippets(pattern: re.Pattern[str], text: str, limit: int = 2) -> list[str]:
+    found: list[str] = []
+    for match in pattern.finditer(text):
+        start, end = max(match.start() - 120, 0), match.end() + 120
+        found.append(one_line(text[start:end], 260))
+        if len(found) == limit:
+            break
+    return found
+
+
+def print_grep(digest: Digest, regex: str, cwd: str) -> None:
+    try:
+        pattern = re.compile(regex, re.IGNORECASE)
+    except re.error as error:
+        die(f"--grep pattern is invalid: {error}")
+    hits: list[str] = []
+    for event in digest.events:
+        if event.kind == "call" and event.call:
+            call = event.call
+            args = json.dumps(call.arguments, ensure_ascii=False)
+            found = snippets(pattern, args) + snippets(pattern, call.result_text)
+            if found:
+                lines = "\n      ".join(found)
+                hits.append(f"T{call.turn} {call_line(call, cwd)}\n      {lines}")
+        elif event.kind in ("user", "assistant", "thinking"):
+            label = {"user": "U", "assistant": "A", "thinking": "thinking"}[event.kind]
+            for snippet in snippets(pattern, event.text):
+                hits.append(f"T{event.turn} {label}: {snippet}")
+    print(f"{len(hits)} matches for /{regex}/")
+    for hit in hits[:80]:
+        print(hit)
+    if len(hits) > 80:
+        print(f"… {len(hits) - 80} more; narrow the pattern")
+
+
+def available_skills(digest: Digest) -> list[str]:
+    for entry in digest.branch:
+        sections = message_of(entry).get("sections") or {}
+        listing = sections.get("skills") if isinstance(sections, dict) else None
+        if isinstance(listing, str):
+            return re.findall(r"<name>\s*([^<]+?)\s*</name>", listing)
+    return []
+
+
+def parse_range(text: str, flag: str = "--calls") -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)-(\d+)", text)
+    if not match:
+        die(f"{flag} expects A-B, got {text!r}")
+    return int(match.group(1)), int(match.group(2))
+
+
+def list_sessions(limit: int, cwd: str | None) -> None:
+    files = sorted(SESSIONS_DIR.glob("*/*.jsonl"), key=lambda p: p.name, reverse=True)
+    wanted = str(Path(cwd).expanduser().resolve()) if cwd else None
+    shown = 0
+    for path in files:
+        if shown >= limit:
+            break
+        session: Entry = {}
+        name, prompts = "", 0
+        for entry in load_entries(path):
+            kind = entry.get("type")
+            if kind == "session":
+                session = entry
+            elif kind == "session_info":
+                name = str(entry.get("name", ""))
+            elif message_of(entry).get("role") == "user":
+                prompts += 1
+        if wanted and session.get("cwd") != wanted:
+            continue
+        print(
+            f"{str(session.get('timestamp', '?'))[:16]}  "
+            + f"{str(session.get('id', '?'))[:13]}  {prompts:>3}U  "
+            + f"{session.get('cwd', '?')}  {one_line(name, 80)}"
+        )
+        shown += 1
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("session", nargs="?", help="session .jsonl path or ID prefix")
+    view = parser.add_mutually_exclusive_group()
+    view.add_argument("--turn", type=int, metavar="K", help="timeline of turn K")
+    view.add_argument("--calls", metavar="A-B", help="timeline of calls #A to #B")
+    view.add_argument("--call", type=int, metavar="N", help="tool call #N in full")
+    view.add_argument(
+        "--conversation",
+        nargs="?",
+        const="all",
+        metavar="A-B",
+        help="full prompts and replies, optionally for turns A-B only",
+    )
+    view.add_argument("--grep", metavar="REGEX", help="search calls, replies, thinking")
+    view.add_argument(
+        "--list", nargs="?", const=20, type=int, metavar="N", help="recent sessions"
+    )
+    parser.add_argument("--cwd", help="with --list, only sessions started in this dir")
+    args = parser.parse_args()
+
+    if args.list is not None:
+        list_sessions(args.list, args.cwd)
+        return
+
+    digest = build_digest(resolve_session(args.session))
+    cwd = session_cwd(digest)
+    if args.call is not None:
+        print_call(digest, args.call, cwd)
+    elif args.turn is not None:
+        if not 0 <= args.turn < len(digest.turns):
+            die(f"turn {args.turn} does not exist (0-{len(digest.turns) - 1})")
+        print_events([e for e in digest.events if e.turn == args.turn], cwd)
+    elif args.calls is not None:
+        first, last = parse_range(args.calls)
+        numbers = {c.number for c in digest.calls if first <= c.number <= last}
+        events = [e for e in digest.events if e.call and e.call.number in numbers]
+        print_events(events, cwd)
+    elif args.conversation is not None:
+        if args.conversation == "all":
+            first, last = 0, len(digest.turns)
+        else:
+            first, last = parse_range(args.conversation, "--conversation")
+        print_conversation(digest, first, last)
+    elif args.grep is not None:
+        print_grep(digest, args.grep, cwd)
+    else:
+        print_header(digest)
+        print_context_load(digest)
+        print_totals(digest)
+        print_files(digest, cwd)
+        print_highlights(digest, cwd)
+        print_turns(digest)
+
+
+if __name__ == "__main__":
+    main()

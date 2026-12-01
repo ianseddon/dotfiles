@@ -219,10 +219,10 @@ It activates at the first boot. The root filesystem is ext4, so a plain swapfile
 In `/etc/default/earlyoom`, replace the `EARLYOOM_ARGS=` line with:
 
 ```bash
-EARLYOOM_ARGS="-r 0 -m 5 -s 10 --prefer ^(tsc|next-server.*|node)$ --avoid ^(pi|claude|codex|herdr|sshd|tailscaled|dockerd|systemd.*)$"
+EARLYOOM_ARGS="-r 0 -m 5 -s 10 --prefer ^(tsc|next-server.*|node)$ --avoid ^(pi|claude|codex|herdr|herdr-core|sshd|tailscaled|dockerd|systemd.*)$"
 ```
 
-earlyoom acts once available memory falls below 5% and free swap below 10%, killing a type-checker or dev server before the kernel's OOM killer picks an arbitrary victim such as an agent or herdr. The regexes are deliberately unquoted and space-free: `earlyoom.service` passes `$EARLYOOM_ARGS` through systemd word splitting without quote removal, so quotes would become literal characters and match nothing.
+earlyoom acts once available memory falls below 5% and free swap below 10%, killing a type-checker or dev server before the kernel's OOM killer picks an arbitrary victim such as an agent or herdr-core, which runs every Herdr terminal. The patterns must match the whole process name, so `herdr` alone does not cover `herdr-core`. The regexes are deliberately unquoted and space-free: `earlyoom.service` passes `$EARLYOOM_ARGS` through systemd word splitting without quote removal, so quotes would become literal characters and match nothing.
 
 ```bash
 systemctl enable systemd-networkd.service systemd-resolved.service

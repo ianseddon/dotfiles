@@ -79,7 +79,7 @@ When the user needs an interactive tuicr pane and no active session exists:
 | `$CMUX_WORKSPACE_ID` is set | Run `tuicr-wrapper-cmux.sh /path/to/repo -- <scope>` |
 | `$TMUX` is set | Run `tuicr-wrapper.sh /path/to/repo -- <scope>` |
 | `$ZELLIJ` is set | Run `tuicr-wrapper-zellij.sh /path/to/repo -- <scope>` |
-| `$HERDR_ENV` is `1` | Run `tuicr-wrapper-herdr.sh /path/to/repo -- <scope>` |
+| `$HC_TERMINAL_ID` is set (Herdr) | Run `tuicr-wrapper-hc.sh /path/to/repo -- <scope>` |
 | None is set | Tell the user you are waiting for them to start `tuicr` in the repo, then attach with `tuicr review list` after they say it is ready |
 
 `<scope>` is `-w` for uncommitted working-tree changes or `-r <revset>` for a
@@ -101,11 +101,11 @@ Wrapper paths are relative to this skill directory:
 <skill-directory>/tuicr-wrapper-cmux.sh /path/to/repo -- -w
 <skill-directory>/tuicr-wrapper.sh /path/to/repo -- -w
 <skill-directory>/tuicr-wrapper-zellij.sh /path/to/repo -- -w
-<skill-directory>/tuicr-wrapper-herdr.sh /path/to/repo -- -w
+<skill-directory>/tuicr-wrapper-hc.sh /path/to/repo -- -w
 ```
 
-The Herdr wrapper requires `jq` to read pane IDs and completion results from
-Herdr's JSON responses.
+The Herdr wrapper requires `jq` to read the JSON that Herdr's core CLI, `hc`,
+prints. It opens tuicr as a pane beside the calling terminal.
 
 Every wrapper accepts pass-through tuicr arguments after `--`, which is how
 you scope the review instead of leaving the scope selector for the user to

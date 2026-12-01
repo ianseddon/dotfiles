@@ -25,7 +25,6 @@ vim.pack.add({
 	gh("folke/which-key.nvim"),
 	gh("stevearc/conform.nvim"),
 	gh("wakatime/vim-wakatime"),
-	gh("paulbkim-dev/vim-herdr-navigation"),
 	{ src = gh("saghen/blink.cmp"), version = vim.version.range("1.*") },
 	gh("rafamadriz/friendly-snippets"),
 	gh("b0o/SchemaStore.nvim"),

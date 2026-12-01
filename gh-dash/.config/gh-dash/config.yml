@@ -54,8 +54,8 @@ pager:
 # `T` reviews in tuicr; lowercase `t` stays gh-dash's smart-filtering toggle,
 # which scopes the lists to the repo gh-dash was started in (unbound in v4.26).
 # tuicr fetches the PR through `gh`, so it needs no local clone or repoPaths entry; `:submit` inside
-# tuicr posts the review back to GitHub. Agent-authored changes use Hunk's
-# on-demand Herdr actions rather than the archived custom PR worktree flow.
+# tuicr posts the review back to GitHub. Agent-authored changes are reviewed in
+# Hunk instead (the ian-hunk-self-review skill).
 keybindings:
   # g is firstLine, so lazygit goes on ctrl+g.
   universal:

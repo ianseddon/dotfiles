@@ -113,7 +113,7 @@ with pkgs;
   pgcli
   hyperfine
 
-  # Linters: shell scripts (dotfiles, firstmate, herdr plugins) and GitHub
+  # Linters: shell scripts (dotfiles, firstmate) and GitHub
   # Actions workflows.
   shellcheck
   shfmt
@@ -135,9 +135,7 @@ with pkgs;
   # Per-directory environments; nix-direnv caches `use flake`.
   direnv
   nix-direnv
-  herdr
-  # The herdr plugins' pickers (herdr/.local/share/herdr-plugins, herdr-worktrunk)
-  # are fzf; workspace-pickr also lists zoxide's top repos.
+  # Fuzzy finding (fzf-fish, fzf-lua, gh-dash's pickers) and directory jumping.
   fzf
   zoxide
   neovim

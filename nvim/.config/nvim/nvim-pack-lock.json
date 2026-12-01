@@ -97,10 +97,6 @@
       "rev": "cdc07ac78467a233fd62c493de29a17e0cf2b2b6",
       "src": "https://github.com/folke/tokyonight.nvim"
     },
-    "vim-herdr-navigation": {
-      "rev": "742db891e7d1f9a550b16c01dc8a6763f2b1493a",
-      "src": "https://github.com/paulbkim-dev/vim-herdr-navigation"
-    },
     "vim-wakatime": {
       "rev": "d7973b157a632d1edeff01818f18d67e584eeaff",
       "src": "https://github.com/wakatime/vim-wakatime"

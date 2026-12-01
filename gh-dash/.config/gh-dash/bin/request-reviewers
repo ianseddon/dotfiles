@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # $owner and friends in the queries are GraphQL variables.
 # request-reviewers <owner/repo> <number>: pick reviewers for a PR with fzf and
 # request them with `gh pr edit --add-reviewer`. Bound to a gh-dash PR key
 # (gh-dash has no reviewer action of its own).
@@ -66,6 +67,10 @@ picked=$(printf '%s\n' "$rows" | fzf --multi --ansi --delimiter=$'\t' --with-nth
 [ -n "$picked" ] || exit 0
 
 cmd=(gh pr edit "$num" -R "$repo" --add-reviewer "$picked")
-if [ -n "${DRY_RUN:-}" ]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
+if [ -n "${DRY_RUN:-}" ]; then
+  printf '%q ' "${cmd[@]}"
+  echo
+  exit 0
+fi
 "${cmd[@]}" >/dev/null || fail "gh could not request $picked"
 printf 'requested %s on %s#%s\n' "$picked" "$repo" "$num"

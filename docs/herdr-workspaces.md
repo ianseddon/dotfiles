@@ -1,6 +1,6 @@
 # herdr workspaces: navigation, layout, status
 
-> Trial update: `worktree-layout` and its custom PR-agent flow were removed and remain available in Git history. Agent-authored reviews now open on demand with `jhochenbaum/herdr-hunk-diff`; see [pr-review.md](pr-review.md). Layout-specific sections below are retained as historical reference.
+> Historical: the herdr TUI was retired on 2026-11-26 in favour of the Herdr app (`herdr-app`) and its core, `hc`; see the README's Herdr section and [pr-review.md](pr-review.md). The M75q keeps the TUI only for firstmate. This document describes the TUI setup as it was.
 
 Snapshot: 2026-10-14 (herdr 0.9.4, tuicr 0.27.0). How herdr is set up for day-to-day work, beyond the tmux-style keys in `herdr/.config/herdr/config.toml`. PR review and agent hand-offs are in [pr-review.md](pr-review.md); why herdr at all is in [multiplexer-agent-review-dotfiles.md](multiplexer-agent-review-dotfiles.md).
 

@@ -7,7 +7,7 @@
 #   dark_foreground = Comment. foreground = Normal fg; bright_foreground = the
 #   brightest upstream text; light_foreground sits between, or equals foreground.
 #   Named colours follow upstream's terminal palette where it is hue-faithful.
-# Kanagawa: accent = crystalBlue, as gh-dash and herdr already use it.
+# Kanagawa: accent = crystalBlue, as gh-dash already uses it.
 # Named colours are wave's term palette; orange = surimiOrange (extended colour 1),
 # brown = boatYellow1.
 mode = "dark"

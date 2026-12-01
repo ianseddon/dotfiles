@@ -7,9 +7,8 @@ let
     "theme/.config/theme/hooks/*"
     "pi/.local/bin/agent-skills-pi"
     "borgmatic/.local/bin/backup-system"
+    "gh-dash/.config/gh-dash/bin/*"
     "herdr/.local/share/herdr-plugins/*/bin/*"
-    "skills/herdr-secret-input/ask-secret"
-    "skills/herdr-secret-input/herdr-plugin/bin/secret-prompt"
   ];
 in
 {

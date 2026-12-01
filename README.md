@@ -3,7 +3,7 @@
 Dotfiles for two Arch machines, deployed with [GNU Stow](https://www.gnu.org/software/stow/):
 
 - **Desktop:** the Hyprland workstation. `XDG_CONFIG_HOME` is set (uwsm).
-- **M75q:** the headless development host on the tailnet, reached over Tailscale SSH and herdr. `XDG_CONFIG_HOME` is unset. It is a tagged Tailscale node (`tag:server`), so it has no personal owner: the tailnet policy has to let your devices reach `tag:server`.
+- **M75q:** the headless development host on the tailnet, reached over Tailscale SSH and Herdr. `XDG_CONFIG_HOME` is unset. It is a tagged Tailscale node (`tag:server`), so it has no personal owner: the tailnet policy has to let your devices reach `tag:server`.
 
 Both run the same development tools from one Nix flake and the same agent, review, and shell config from the Stow packages here. What only one machine needs is in its own place: `nix/hosts/<name>.nix` for packages, the `m75q` package for the M75q's units.
 
@@ -14,23 +14,26 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | Package | What it holds | Desktop | M75q |
 |---|---|---|---|
 | `nix` | The flake and its fish/session PATH integration | ✓ | ✓ |
-| `m75q` | Rootless Docker and herdr server units, `DOCKER_HOST` | | ✓ |
+| `m75q` | Rootless Docker, the legacy herdr TUI's server unit (see [Herdr](#herdr)), `DOCKER_HOST` | | ✓ |
 | `fish` | Shell config and functions; the Tide prompt's settings (`conf.d/tide.fish`) | ✓ | ✓ |
 | `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ |
 | `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ |
 | `agents` | `~/AGENTS.md` and shared skills | ✓ | ✓ |
 | `pi`, `claude` | pi and Claude Code settings | ✓ | ✓ |
-| `herdr`, `worktrunk`, `hunk`, `tuicr` | Workspaces, worktrees, and review | ✓ | ✓ |
+| `worktrunk`, `hunk`, `tuicr` | Worktrees and review | ✓ | ✓ |
+| `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | |
+| `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches) | ✓ | ✓ |
+| `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | ✓ |
 | `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | |
 | `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | |
 | `quickshell` | The desktop shell (see [Shell](#shell)) | ✓ | |
 | `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | |
 | `proton-pass` | SSH agent serving keys from Proton Pass | ✓ | |
 | `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | |
+| `himalaya` | The mail CLI, on Fastmail over JMAP (see [Mail](#mail)) | ✓ | |
 | `commitizen` | Commit message conventions | ✓ | ✓ |
 
 `ly`, `pam` and `pacman` are system files, installed into `/etc` by hand rather than stowed; `i3` is the retired X11 session, kept for reference. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
-| `himalaya` | The mail CLI, on Fastmail over JMAP (see [Mail](#mail)) | ✓ | |
 
 Packages whose app writes its own state next to the config are stowed with `--no-folding`, so only the tracked files are links and the directory stays real. `agents` and `gh` are stowed without it: their directories are links on purpose.
 
@@ -41,7 +44,7 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 `nix/` provides the development tools as a user profile on `x86_64-linux`. It is not an Arch installer or a NixOS configuration.
 
 - **Arch owns:** the kernel, hardware, networking, the Nix daemon, OpenSSH, Tailscale, the desktop session, and the login shell (`/bin/fish` from pacman, so a login never depends on a Nix generation).
-- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, herdr, Hunk, tuicr, the agents (pi, Claude Code, codex), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker.
+- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
 - **Stow owns:** the dotfile symlinks. No Home Manager.
 
 A tool belongs in `dev.nix` when both machines use it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
@@ -68,13 +71,13 @@ export PATH="$HOME/.nix-profile/bin:$PATH"
 git config filter.pi-settings.clean "jq --indent 2 'del(.deviceId, .lastChangelogVersion, .extensionChangelogVersions)'"
 git config filter.pi-settings.smudge cat
 
-mkdir -p ~/.config/{worktrunk,herdr,hunk,pi} ~/.pi/agent ~/.claude
-stow --no-folding --target="$HOME" nix fish atuin direnv git gh-dash lazygit bat fd nvim pi claude herdr worktrunk hunk
+mkdir -p ~/.config/{worktrunk,herdr-core,hunk,pi} ~/.pi/agent ~/.claude
+stow --no-folding --target="$HOME" nix fish atuin direnv git gh-dash lazygit bat fd nvim pi claude herdr-core worktrunk hunk
 stow --target="$HOME" agents gh tuicr
 fnm install 24 && fnm default 24
 ```
 
-The M75q also stows `m75q` (`--no-folding`) and starts its user services; lingering runs them without a login:
+The M75q also stows `m75q` and, while firstmate needs the herdr TUI, `herdr` (both `--no-folding`, after `mkdir -p ~/.config/herdr`). It starts its user services; lingering runs them without a login:
 
 ```bash
 sudo loginctl enable-linger "$USER"
@@ -99,7 +102,7 @@ nix profile history
 nix profile rollback
 ```
 
-A new herdr keeps running the old binary, and its panes, until the server stops (`herdr server stop`; the desktop's next connection starts it again).
+On the M75q, a new herdr-core takes over at the next `hc server restart`, which keeps its terminals running. The legacy herdr TUI keeps running its old binary, and its panes, until its server stops.
 
 ### Docker (M75q)
 
@@ -260,9 +263,6 @@ borgmatic extract --archive latest --path home/ian/dev/some-repo --destination /
 borgmatic -c ~/.config/borgmatic/system.yaml list   # system-* archives
 ```
 
-## Agents
-
-pi, Claude Code, and codex all run from the Nix profile; their self-updaters don't apply.
 ## Mail
 
 Mail is on Fastmail, for the `ians.cloud` domain. The desktop reads and sends it with [Himalaya](https://github.com/pimalaya/himalaya) 3, which `nix/hosts/desktop.nix` builds, over JMAP (Fastmail's native mail protocol). The `himalaya` package holds the configuration. Himalaya reads the API token from GNOME Keyring on each run, so the token is never in this repository or in a file. M75q has no access to mail.
@@ -275,16 +275,16 @@ secret-tool store --label='Fastmail API token (himalaya)' service fastmail accou
 himalaya account check
 ```
 
+## Agents
+
+pi, Claude Code, and codex all run from the Nix profile; their self-updaters don't apply.
 
 - **Instructions:** `~/AGENTS.md` (from `agents/AGENTS.md`).
-- **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the installed set. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (herdr, Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from. A skill that needs a herdr plugin ships it in its own directory and links it on first use (`herdr-secret-input`).
-- **pi:** `pi/.pi/agent/settings.json` holds the shared settings and packages (`pi update --extensions` installs them). `pi-web-access` reads `web-search.json` from `~/.config/pi` when `XDG_CONFIG_HOME` is set and from `~/.pi/agent` when it isn't, so the file is linked into both. It routes `web_search` through Kagi (v1 API, funded balance), then keyless Exa, and reads `$KAGI_API_KEY` from the environment. The default provider is `cpa`, the self-hosted [CLIProxyAPI](https://cliproxyapi.ians.cloud) (`@hank-warren/pi-cliproxyapi-provider`, configured in `pi-cliproxyapi-provider/config.json`); `extensions/cliproxyapi-kimi.ts` adapts Kimi's message roles to it. Project-local `.pi` files are trusted without asking (`defaultProjectTrust: "always"`), so new worktrees don't stop firstmate workers at a trust prompt; install telemetry is off; and `pi update` refuses to self-update, pointing at the pinned tag in `nix/flake.nix` instead. `@nicknisi/pi-session-name` names each session from its first prompt (`configs/session-name.json`), `keybindings.json` adds alt+m for the model picker because herdr's navigation takes ctrl+l, and on the M75q `PI_CLIPBOARD_OSC52` sends pi's copies to the attached desktop.
+- **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the installed set. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from.
+- **pi:** `pi/.pi/agent/settings.json` holds the shared settings and packages (`pi update --extensions` installs them). `pi-web-access` reads `web-search.json` from `~/.config/pi` when `XDG_CONFIG_HOME` is set and from `~/.pi/agent` when it isn't, so the file is linked into both. It routes `web_search` through Kagi (v1 API, funded balance), then keyless Exa, and reads `$KAGI_API_KEY` from the environment. The default provider is `cpa`, the self-hosted [CLIProxyAPI](https://cliproxyapi.ians.cloud) (`@hank-warren/pi-cliproxyapi-provider`, configured in `pi-cliproxyapi-provider/config.json`); `extensions/cliproxyapi-kimi.ts` adapts Kimi's message roles to it. Project-local `.pi` files are trusted without asking (`defaultProjectTrust: "always"`), so new worktrees don't stop firstmate workers at a trust prompt; install telemetry is off; and `pi update` refuses to self-update, pointing at the pinned tag in `flake.nix` instead. `@nicknisi/pi-session-name` names each session from its first prompt (`configs/session-name.json`), `keybindings.json` adds alt+m for the model picker because Herdr's pane navigation takes ctrl+l, and on the M75q `PI_CLIPBOARD_OSC52` sends pi's copies to the desktop's clipboard through Herdr.
 - **Claude Code:** `claude/.claude/settings.json`, including the plugin marketplaces it installs from. It talks to CLIProxyAPI (`ANTHROPIC_BASE_URL`), and its `apiKeyHelper` fetches the key from Infisical (see [Secrets](#secrets)). Auto memory is off (`autoMemoryEnabled: false`), so durable notes belong in this repository or a project's `AGENTS.md`, not in `~/.claude/projects/*/memory`.
 - **codex:** its `config.toml` is machine state (project trust, hook hashes), so it isn't tracked; add its plugins with `codex plugin add`.
 
-### agent-skills commands in pi
-
-`npx skills add addyosmani/agent-skills` installs only the skills. In Claude Code, the agent-skills plugin also provides one command per lifecycle phase (`/spec`, `/plan`, `/build`, `/test`, `/review`, `/code-simplify`, `/ship`, `/webperf`, `/constraints`), the reviewer personas that `/ship` and `/webperf` run, and the shared `references/` the skills link to. `agent-skills-pi` gives pi the same set. It fetches upstream at the commit in `agents/.agents/.skill-lock.json` and generates:
 ### Worktrees
 
 Every checkout besides a repository's main one is a worktrunk worktree, at the `worktree-path` in `worktrunk/.config/worktrunk/config.toml`, so each one gets the repository's hooks. `~/AGENTS.md` tells agents to use `wt` for every checkout, other people's PRs included (`wt switch pr:<N>`). The tools that create worktrees themselves go through it too:
@@ -294,6 +294,9 @@ Every checkout besides a repository's main one is a worktrunk worktree, at the `
 - **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
 - **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
 
+### agent-skills commands in pi
+
+`npx skills add addyosmani/agent-skills` installs only the skills. In Claude Code, the agent-skills plugin also provides one command per lifecycle phase (`/spec`, `/plan`, `/build`, `/test`, `/review`, `/code-simplify`, `/ship`, `/webperf`, `/constraints`), the reviewer personas that `/ship` and `/webperf` run, and the shared `references/` the skills link to. `agent-skills-pi` gives pi the same set. It fetches upstream at the commit in `agents/.agents/.skill-lock.json` and generates:
 
 - the commands as prompt templates in `pi/.pi/agent/prompts/`, with short notes that map Claude Code terms to pi;
 - the personas as [pi-subagents](https://github.com/nicobailon/pi-subagents) agents in `pi/.pi/agent/agents/`, so `/ship` runs them in parallel as Claude Code does;
@@ -333,25 +336,16 @@ mkdir -p ~/.config/hunk/extensions
 cp -R ~/dotfiles/hunk/extensions/* ~/.config/hunk/extensions/
 ```
 
-## herdr
+## Herdr
 
-The desktop opens the M75q as a saved herdr machine (`herdr machine add m75q --label M75q`). Plugin actions and hooks run on the server that owns the workspace, and herdr copies nothing to SSH hosts, so both machines install the same plugins:
+Herdr has two parts. The desktop app, `herdr-app`, draws spaces, tabs and panes. Its core, `herdr-core` (`hc`), runs the terminals and keeps them alive when the window closes. The desktop installs the app from herdr.dev; it updates itself and brings its own `hc`. The M75q gets `herdr-core` from its Nix profile, and the desktop opens it as a machine (`hc machine add m75q`), so its spaces sit beside the local ones.
 
-```bash
-herdr plugin install -y --ref b187fb76a9b12810d4fde937da0e4215689006d0 ianseddon/herdr-git-status
-herdr plugin install -y --ref e393ef593e44d2497f43d20aa7b0e4a26ea3d445 tomasvarga/herdr-pickr
-herdr plugin install -y --ref 742db891e7d1f9a550b16c01dc8a6763f2b1493a paulbkim-dev/vim-herdr-navigation
-herdr plugin install -y --ref f9df9ba700b8a4f4d97ddfe3ea3eb345e80b880b devashish2203/herdr-worktrunk
-herdr plugin install -y --ref v0.13.0 jeffarese/herdr-bar
-herdr plugin install -y --ref v0.5.0 jhochenbaum/herdr-hunk-diff
-for p in ~/dotfiles/herdr/.local/share/herdr-plugins/*/; do herdr plugin link "$p"; done
-# Once: git-status's startup hook only restarts a poller that was running before.
-herdr plugin action invoke start --plugin git-status
-# pi reports its own state to herdr, and herdr reopens pi sessions after a restart.
-herdr integration install pi
-```
+- `herdr-app` (desktop only) holds the work-board layout, its mods, and `keys.json`. `worktree-wt` is a fork of Herdr's shipped worktree dialog that creates and removes worktrees with worktrunk; `spaces-wt`, `tabs-wt`, `menu-wt` and `new-menu-wt` are forks only so that they open it, and the layout uses them (its `terminal_menu` too). Each clone's `mod.json` records the Herdr version it came from (`cloned_from`): when Herdr changes the originals, diff them against that version and carry the changes over. Stow it after the app's first start, without `--no-folding`: each mod is linked as a whole directory, while `layouts/` and `mods/` stay real because the app writes its own files there.
+- `branch-pr` (in `herdr-app`) is the PR panel from [munza/herdr-mods](https://github.com/munza/herdr-mods/tree/main/branch-pr), vendored with a patch so its checkouts go through worktrunk (its `UPSTREAM.md` lists the patches and how to update). The board's "PR details" opens it in a drawer beside the columns, and the workspace's PRs button opens it beside Files and Changes. It calls `gh` through a small Go helper, built once per desktop: `go -C ~/.config/herdr-app/mods/branch-pr/helper build -o ../bin/herdr-pr .`
+- Herdr hot-reloads only the mod folders it saw when it started, so restart the app after linking a new mod.
+- `herdr-core` holds templates for `hc run`. The work board dispatches `pr-fix` to fix a PR and `pr-modernize` to bring an old one up to date (with the `modernize` skill). hc reads a template on the machine the agent runs on, so both machines stow the package.
 
-Notifications go through the terminal (`[ui.toast] delivery = "terminal"`), so Ghostty raises them for local and remote workspaces alike.
+The herdr TUI is retired. The M75q keeps it only for firstmate, whose homes still use its herdr backend: the `herdr` package (config and plugins), `herdr` in `nix/hosts/m75q.nix`, and `herdr.service`. Remove them once firstmate's homes move to the hc backend (`config/backend` holds `hc`).
 
 ### Dev servers over Tailscale (M75q)
 

@@ -45,7 +45,7 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 
 A tool belongs in `dev.nix` when both machines use it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
 
-nixpkgs is the only flake input that moves on its own, so `nix flake update` advances everything. pi is the exception: it comes from its repository at a release tag (`inputs.pi.url` in `nix/flake.nix`), because nixpkgs trails its releases and its main branch often doesn't build.
+nixpkgs is the only flake input that moves on its own, so `nix flake update` advances everything. pi is the exception: it comes from its repository at a release tag (`inputs.pi.url` in `flake.nix`), because nixpkgs trails its releases and its main branch often doesn't build.
 
 ### Bootstrap a machine
 
@@ -60,7 +60,7 @@ sudo tailscale up --ssh
 git clone https://github.com/ianseddon/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 # `desktop` or `m75q`. Explicit flags: the user-level nix.conf isn't stowed yet.
-nix --extra-experimental-features 'nix-command flakes' profile add path:./nix#m75q
+nix --extra-experimental-features 'nix-command flakes' profile add path:.#m75q
 export PATH="$HOME/.nix-profile/bin:$PATH"
 
 # pi's settings.json: drop the state pi writes back on each machine when staging.
@@ -89,10 +89,10 @@ Then sign in: `gh auth login`, `claude`, `codex login`, and pi's `/login` per pr
 
 ```bash
 cd ~/dotfiles
-nix flake update --flake path:./nix      # nixpkgs; a pi release is an edit of its tag
-nix build --no-link path:./nix#desktop path:./nix#m75q
+nix flake update --flake path:.          # nixpkgs; a pi release is an edit of its tag
+nix build --no-link path:.#desktop path:.#m75q
 nix profile upgrade desktop               # or m75q
-# Review and commit nix/flake.lock.
+# Review and commit flake.lock.
 
 nix profile history
 nix profile rollback

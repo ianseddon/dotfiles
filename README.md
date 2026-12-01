@@ -30,6 +30,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `commitizen` | Commit message conventions | ✓ | ✓ |
 
 `ly`, `pam` and `pacman` are system files, installed into `/etc` by hand rather than stowed; `i3` is the retired X11 session, kept for reference. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
+| `himalaya` | The mail CLI, on Fastmail over JMAP (see [Mail](#mail)) | ✓ | |
 
 Packages whose app writes its own state next to the config are stowed with `--no-folding`, so only the tracked files are links and the directory stays real. `agents` and `gh` are stowed without it: their directories are links on purpose.
 
@@ -262,6 +263,18 @@ borgmatic -c ~/.config/borgmatic/system.yaml list   # system-* archives
 ## Agents
 
 pi, Claude Code, and codex all run from the Nix profile; their self-updaters don't apply.
+## Mail
+
+Mail is on Fastmail, for the `ians.cloud` domain. The desktop reads and sends it with [Himalaya](https://github.com/pimalaya/himalaya) 3, which `nix/hosts/desktop.nix` builds, over JMAP (Fastmail's native mail protocol). The `himalaya` package holds the configuration. Himalaya reads the API token from GNOME Keyring on each run, so the token is never in this repository or in a file. M75q has no access to mail.
+
+The token is a JMAP token with the **Email** (read and write) and **Email submission** scopes. Fastmail creates it under **Settings > Privacy & Security > Manage API tokens**, and API tokens need a plan above Basic. A copy is in Vaultwarden, in the item **Fastmail API token (himalaya)**. Setting up a machine:
+
+```bash
+stow --target="$HOME" himalaya
+secret-tool store --label='Fastmail API token (himalaya)' service fastmail account himalaya   # paste the token
+himalaya account check
+```
+
 
 - **Instructions:** `~/AGENTS.md` (from `agents/AGENTS.md`).
 - **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the installed set. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (herdr, Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from. A skill that needs a herdr plugin ships it in its own directory and links it on first use (`herdr-secret-input`).

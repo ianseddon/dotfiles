@@ -1,0 +1,10 @@
+# Himalaya 3 (desktop profile, nix/hosts/desktop.nix). Every key is listed
+# with a comment in share/doc/himalaya/config.sample.toml under the profile.
+
+[accounts.fastmail]
+default = true
+
+# Fastmail over JMAP with a read/write and submission API token. The token is
+# in GNOME Keyring, unlocked at login; its record copy is in Vaultwarden.
+jmap.server = "https://api.fastmail.com/jmap/session"
+jmap.auth.bearer.token.command = ["secret-tool", "lookup", "service", "fastmail", "account", "himalaya"]

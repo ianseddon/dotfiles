@@ -277,6 +277,15 @@
       "skillFolderHash": "81e8196f4dd4bf9fc5f0a1b827f4148af52a4391",
       "installedAt": "2026-11-17T16:29:27.193Z",
       "updatedAt": "2026-11-17T16:29:27.193Z"
+    },
+    "gh": {
+      "source": "cli/cli",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cli/cli.git",
+      "skillPath": "skills/gh/SKILL.md",
+      "skillFolderHash": "5454ba7bc0d38ab96711667a16da08d715777ec1",
+      "installedAt": "2026-12-01T15:08:09Z",
+      "updatedAt": "2026-12-01T15:08:09Z"
     }
   },
   "dismissed": {

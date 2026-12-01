@@ -6,8 +6,7 @@
 //
 // tuicr creates the PR session when the TUI opens and watches it, so comments
 // added with `tuicr review add` show up live (tuicr docs/REVIEW_CLI.md). A line
-// comment only renders on a line the diff shows, so findings on other lines
-// become file comments, and findings outside the diff become review comments.
+// comment only renders on a line the diff shows (see draftFor).
 
 import { exec, run } from "herdr";
 import { store, updateStore, prKey } from "./store.js";
@@ -62,13 +61,15 @@ async function diffLines(pr) {
   return files;
 }
 
+// No draft says where it applies with a line number (the ian-reviewer skill's
+// posting rules): a finding the diff can't place on its line goes on the whole
+// file, and one on a file outside the diff becomes a plain review comment.
 function draftFor(finding, shown) {
   const content = finding.comment || `${finding.title}: ${finding.body}`;
   const lines = finding.path ? shown.get(finding.path) : null;
   if (lines && finding.line && lines.has(finding.line)) return { file: finding.path, line: finding.line, side: "new", content };
-  if (lines) return { file: finding.path, content: finding.line ? `(line ${finding.line}) ${content}` : content };
-  const where = finding.path ? `\`${finding.path}${finding.line ? `:${finding.line}` : ""}\`: ` : "";
-  return { content: `${where}${content}` };
+  if (lines) return { file: finding.path, content };
+  return { content };
 }
 
 async function add(pr, draft) {
@@ -103,7 +104,7 @@ export async function reviewInTuicr(pr, findings, showWork) {
     if (seeded[finding.id] && present.has(seeded[finding.id])) continue;
     const draft = draftFor(finding, shown);
     // tuicr refuses a file its session doesn't hold; fall back to a review comment.
-    const id = (await add(pr, draft)) ?? (draft.file ? await add(pr, draftFor({ ...finding, path: null, comment: `\`${finding.path}${finding.line ? `:${finding.line}` : ""}\`: ${draft.content}` }, shown)) : null);
+    const id = (await add(pr, draft)) ?? (draft.file ? await add(pr, { content: draft.content }) : null);
     if (id) {
       seeded[finding.id] = id;
       added++;

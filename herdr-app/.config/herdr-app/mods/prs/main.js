@@ -198,7 +198,7 @@ export const NAMED = {
   }),
   agentReview: (pr) => act(pr, "review", `Agent review of #${pr.number}`, async () => {
     await startReview(pr);
-    return { ok: true, message: `Started on ${agentsWhere()}: five lenses, then a judge.` };
+    return { ok: true, message: `Started the pr-review template on ${agentsWhere()}: /review, then Ian's lens and comments.` };
   }),
   reviewInClaude: (pr) => act(pr, "claude-review", `Review #${pr.number}`, async () => {
     const prompt = reviewPromptForOthers(pr);
@@ -415,7 +415,7 @@ export default class Prs extends View {
 
   // Local patch (Ian's dotfiles): `prs.review-requested` starts an agent review of
   // every PR waiting on Ian's review that has none on its current head commit,
-  // REVIEW_PARALLEL at a time (each review runs five lenses and a judge).
+  // REVIEW_PARALLEL at a time (each review is one pr-review agent).
   async reviewRequested(cx) {
     if (this.reviewQueueBusy) return notify({ title: "Agent reviews already queued", body: "Wait for the current queue to start its last review.", level: "info" });
     this.reviewQueueBusy = true;
@@ -1457,8 +1457,6 @@ export default class Prs extends View {
     const form = {
       repoInput: InputState.new({ placeholder: "owner/repo, or owner/* for every repo there" }),
       trunkRepo: InputState.new({ placeholder: "owner/repo, empty turns Trunk off", value: c.trunk?.repo ?? "" }),
-      review: InputState.new({ placeholder: "Model for the lenses", value: c.models?.review ?? "" }),
-      judge: InputState.new({ placeholder: "Model for the judge", value: c.models?.judge ?? "" }),
       checkouts: {},
       draft: JSON.parse(JSON.stringify(c)),
       detected: {},
@@ -1482,7 +1480,9 @@ export default class Prs extends View {
     const form = this.settingsForm;
     const draft = form.draft;
     draft.trunk = { ...draft.trunk, repo: form.trunkRepo.value().trim() || null };
-    draft.models = { review: form.review.value().trim() || "cpa/claude-sonnet", judge: form.judge.value().trim() || "cpa/claude-opus" };
+    // Local patch (Ian's dotfiles): reviews run the pr-review template, whose
+    // command sets the model, so the lens and judge models are gone.
+    delete draft.models;
     draft.checkouts = {};
     for (const repo of draft.repos) {
       const value = form.checkouts[repo]?.value().trim();
@@ -1552,8 +1552,6 @@ export default class Prs extends View {
         ))),
       card("Trunk merge queue", "The repo whose merge queue is Trunk's, and the machine whose Trunk CLI is logged in (`trunk login`). It needs a checkout of that repo there.",
         v_flex().gap(8).child(this.input(t, form.trunkRepo)).child(this.machinePicker(t, "prs-set-trunk", draft.trunk?.machine, (name) => (draft.trunk = { ...draft.trunk, machine: name }))).when(Boolean(this.trunk?.error), (el) => el.child(div().text_size(11.5).text_color(tone(t, "warn")).child(`Last check: ${this.trunk.error}`)))),
-      card("Agent models", "Agent reviews run five lenses on the first model, then a judge on the second.",
-        v_flex().gap(6).child(this.input(t, form.review)).child(this.input(t, form.judge))),
       card("Notifications", "Approved, changes requested, checks failing, visual changes to approve, merged, queue failed, and new direct review requests.",
         h_flex().gap(4).child(chip(t, "prs-set-notify-on", "On", draft.notifications !== false, (_e, cx) => {
           draft.notifications = true;
@@ -2255,7 +2253,7 @@ export default class Prs extends View {
           return { ok: true, message: `Opened a pi session on ${agentsWhere()}.` };
         }), { primary: true })))
         .when(open.length > 0, (el) => el.child(button(t, "prs-f-post", unposted.length ? `Post ${unposted.length} to PR` : "Posted to PR", () => act(pr, "post", `Post findings to #${pr.number}`, async () => {
-          const result = await postFindingsReview(pr, unposted, reviewedHead(unposted));
+          const result = await postFindingsReview(pr, unposted, reviewedHead(unposted), store().runs[store().findingsFrom?.[key]?.runId]?.reviewBody);
           if (result.ok) await markFindingsPosted(key, unposted.map((finding) => finding.id));
           return result;
         }), { disabled: !unposted.length || Boolean(shared("prs.busy")?.[busyKey(pr, "post")]) })))
@@ -2263,7 +2261,7 @@ export default class Prs extends View {
         .when(open.length > 0, (el) => el.child(button(t, "prs-f-tuicr", "Review in tuicr", () => act(pr, "tuicr", `Review #${pr.number} in tuicr`, () => reviewInTuicr(pr, open, leavePage)), { primary: !pr.mine, tooltip: "Open the PR in tuicr with these findings as draft comments, then edit and submit there." })))
         .when(Boolean(currentRun) && currentRun.status !== "running", (el) => el.child(button(t, "prs-f-archive", currentRun.archivedAt ? "Restore review" : "Archive review", () => setRunsArchived([currentRun.id], !currentRun.archivedAt), { icon: currentRun.archivedAt ? null : "tick", tooltip: "Archived reviews leave Code review's list; find them under Show archived." }))),
     ];
-    if (!findings.length) rows.push(empty(t, reviewRunning ? `The review is running on ${agentsWhere()}. Findings show up here when the judge finishes.` : "No findings. Start a review to run the correctness, security, reliability, tests and design lenses, then a judge that drafts each comment in your voice."));
+    if (!findings.length) rows.push(empty(t, reviewRunning ? `The review is running on ${agentsWhere()}. Findings show up here when it finishes.` : "No findings. Start a review to run /review on this PR, add your lens from the ian-reviewer skill, and draft each comment in your voice."));
     for (const finding of findings) {
       const dismissed = finding.state === "dismissed";
       rows.push(
@@ -2279,7 +2277,7 @@ export default class Prs extends View {
             h_flex()
               .gap(6)
               .items_center()
-              .when(Boolean(finding.severity), (el) => el.child(badge(t, finding.severity.toUpperCase(), finding.severity === "blocker" ? "bad" : finding.severity === "warning" ? "warn" : "dim")))
+              .when(Boolean(finding.severity), (el) => el.child(badge(t, finding.severity.toUpperCase(), ["blocker", "critical"].includes(finding.severity) ? "bad" : ["warning", "required"].includes(finding.severity) ? "warn" : "dim")))
               .when(Boolean(finding.lens), (el) => el.child(badge(t, finding.lens.toUpperCase(), "dim")))
               .child(div().flex_1().min_w(0).truncate().font_semibold().child(finding.title))
               .child(button(t, `prs-f-toggle-${finding.id}`, dismissed ? "Restore" : "Dismiss", () => setFindingState(key, finding.id, dismissed ? "open" : "dismissed"), { small: true })),

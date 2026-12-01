@@ -45,36 +45,26 @@ export function approvePr(pr) {
   return gh(["api", "--method", "POST", `repos/${pr.repo}/pulls/${pr.number}/reviews`, "-f", "event=APPROVE", "-f", `commit_id=${pr.headSha}`, "--jq", '"Approved " + .commit_id[0:7] + "."']);
 }
 
-// Local patch (Ian's dotfiles): a posted review is only Ian's comments, as the
-// ian-reviewer skill writes them: no "Agent review: N findings" header, no
-// titles or severity labels. A finding from before the judge drafted comments
-// falls back to its plain body.
-const findingText = (finding) => finding.comment || finding.body || finding.title;
+// Local patch (Ian's dotfiles): a posted review is the template's review body
+// and one comment per finding, each the comment drafted in Ian's voice, on the
+// line or file it's about. The ian-reviewer skill's post-review script posts it:
+// it checks every anchor against the PR's diff and refuses the review, saying
+// why, rather than writing locations into the text. Upstream built the request
+// from mixed `gh api -f`/`-F` fields, which gh reorders, so every review with two
+// or more inline comments failed and fell back to a list in the review body.
+const POST_REVIEW = '"$HOME/.agents/skills/ian-reviewer/scripts/post-review" "$1" "$2" -';
 
-// The review's own body: only the comments that can't sit on a line, each
-// prefixed with where it applies. Empty when every comment is inline.
-function reviewBody(_findings, unplaced) {
-  return unplaced
-    .map((finding) => `${finding.path ? `\`${finding.path}${finding.line ? `:${finding.line}` : ""}\`: ` : ""}${findingText(finding)}`)
-    .join("\n\n");
-}
-
-function reviewArgs(pr, headSha, body, inline) {
-  const args = ["api", "--method", "POST", `repos/${pr.repo}/pulls/${pr.number}/reviews`, "-f", "event=COMMENT", ...(body ? ["-f", `body=${body}`] : [])];
-  if (headSha) args.push("-f", `commit_id=${headSha}`);
-  for (const finding of inline) {
-    args.push("-f", `comments[][path]=${finding.path}`, "-F", `comments[][line]=${finding.line}`, "-f", "comments[][side]=RIGHT", "-f", `comments[][body]=${findingText(finding)}`);
-  }
-  return [...args, "--jq", '"Posted a review with " + (.id | tostring) + "."'];
-}
-
-export async function postFindingsReview(pr, findings, headSha) {
-  const inline = headSha ? findings.filter((finding) => finding.path && finding.line) : [];
-  if (inline.length) {
-    const placed = await gh(reviewArgs(pr, headSha, reviewBody(findings, findings.filter((finding) => !inline.includes(finding))), inline));
-    if (placed.ok || !/HTTP 422/.test(placed.stderr ?? "")) return placed;
-  }
-  return gh(reviewArgs(pr, headSha, reviewBody(findings, findings), []));
+export async function postFindingsReview(pr, findings, headSha, body = "") {
+  if (!headSha) return { ok: false, message: "This review's head commit isn't known. Review again, then post." };
+  const review = {
+    commit_id: headSha,
+    event: "COMMENT",
+    body: body ?? "",
+    comments: findings.map((finding) => ({ path: finding.path, line: finding.line, body: finding.comment || finding.body || finding.title })),
+  };
+  const result = await exec("sh", ["-c", `printf %s "$3" | ${POST_REVIEW}`, "sh", pr.repo, String(pr.number), JSON.stringify(review)]);
+  if (result.code === 0) return { ok: true, message: `Posted a review with ${findings.length} comment${findings.length === 1 ? "" : "s"}.` };
+  return { ok: false, message: (result.stderr || result.stdout).trim() || `post-review exited ${result.code}.` };
 }
 
 export async function resolveThread(threadId) {

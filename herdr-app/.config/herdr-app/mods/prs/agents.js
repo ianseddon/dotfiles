@@ -1,50 +1,15 @@
 import { notify } from "herdr";
 import { store, updateStore, prKey, newId } from "./store.js";
-import { config, loadConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 import { showPrWork, prRef, launchOnce } from "./claude.js";
-import { runnerMachine, runsDir, checkoutFor, homeOf, launchClaudeOnPr, dispatchPrFix, runOn, startHeadless, readRuns, readRunFile } from "./runner.js";
+import { runnerMachine, runsDir, checkoutFor, launchClaudeOnPr, dispatchPrFix, runOn, startHeadless, readRuns, readRunFile } from "./runner.js";
 import { postFindingsReview } from "./actions.js";
 
-const LENSES = {
-  correctness: "Logic errors: wrong conditions, off-by-one errors, unhandled cases, broken invariants, incorrect API use, and behavior that contradicts the PR description.",
-  security: "Security problems: injection, missing authorization or tenant scoping, secrets in code or logs, unsafe deserialization, SSRF, and trust placed in user input.",
-  reliability: "Reliability problems: unbounded work, missing timeouts or retries, race conditions, resource leaks, N+1 queries, and failure modes that take down more than they should.",
-  tests: "Test gaps: changed behavior without a test, tests that can't fail, assertions that miss the point, and flaky patterns such as sleeps or order dependence.",
-  // Local patch (Ian's dotfiles): the focus of the ian-reviewer skill.
-  design: "The wrong abstraction and its symptoms: re-implementing what the framework, a library or the repo already has; code in the wrong place or layer; fragile coupling such as order-dependent arrays, boolean flags that switch a function between two jobs, two variants of one method, or one feature reaching into another's internals; dead code; more machinery than the problem needs; working around a problem instead of fixing its root cause; hidden cost such as N+1 queries; and errors or logs missing the ids needed to trace them.",
-};
-
-function lensPrompt(pr, lens, dir) {
-  return `Review pull request ${pr.repo}#${pr.number} through one lens: ${lens}.
-Look for: ${LENSES[lens]}
-
-The PR diff is in ${dir}/diff.patch and its title and description are in ${dir}/pr.json. The current directory is the PR head on a detached HEAD, so you can read every touched file and its surroundings.
-
-Rules:
-- Read only. Make no edits, commits or pushes.
-- Report only what a careful reviewer would block on or ask about. No style nits unless they hide a bug.
-- Every finding must point at code this diff changes, at a real path and line in the PR head.
-
-Write each finding as one JSON object on its own line, with nothing else on that line:
-{"lens": "${lens}", "path": "src/file.ts", "line": 42, "title": "Short title", "body": "What is wrong, why it matters, and what to do.", "severity": "blocker|warning|nit", "confidence": 0.8}
-
-Write no findings if you found none.`;
-}
-
-function judgePrompt(pr, dir, voice) {
-  return `You judge a code review of pull request ${pr.repo}#${pr.number}. Several reviewers each looked through one lens and wrote findings to ${dir}/lens_findings.jsonl, one JSON object per line. The PR diff is in ${dir}/diff.patch, and the current directory is the PR head.
-
-Rules:
-- Read only. Make no edits, commits or pushes.
-- Check every finding against the code and drop it if the code doesn't support it.
-- Merge duplicates into one finding, keeping the clearest title and body.
-- Keep at most 15 findings, most important first.
-
-Each surviving finding also gets a "comment": the review comment the user would post for it, in the user's own voice. Before writing any comment, read ${voice}/SKILL.md and ${voice}/references/real-review-examples.md, and write as that skill says: lowercase, short, curious, assertive only when the evidence is unambiguous, no severity labels, no em dashes. A comment with a path and line is shown on that line, so don't repeat the location. The "title" and "body" stay plain and technical; they are for triage, not for posting.
-
-Write each surviving finding as one JSON object on its own line, with nothing else on that line, in the same shape plus a one-line "reason" saying why it holds up and the "comment":
-{"lens": "correctness", "path": "src/file.ts", "line": 42, "title": "Short title", "body": "What is wrong and what to do.", "severity": "blocker|warning|nit", "confidence": 0.9, "reason": "Why this holds up.", "comment": "i think this drops the last page when the total is a multiple of the page size, could it use ceil here?"}`;
-}
+// Local patch (Ian's dotfiles): an agent review is the `pr-review` hc template
+// (herdr-core/.config/herdr-core/templates/pr-review.md in the dotfiles), which
+// runs /review on the PR, adds the ian-reviewer skill's lens and drafts every
+// finding's comment in Ian's voice. runner.sh prepares its inputs and waits for
+// it; the template writes findings.jsonl and body.md (the review body).
 
 // Local patch (Ian's dotfiles): the fix policy lives in the `pr-fix` hc template
 // (herdr-core/.config/herdr-core/templates/pr-fix.md in the dotfiles), shared with
@@ -108,11 +73,7 @@ export async function startReview(pr, { then = null } = {}) {
   const id = newId();
   const machine = runnerMachine();
   const dir = `${await runsDir(machine)}/${id}`;
-  // The ian-reviewer skill on the runner machine sets the comments' voice.
-  const voice = `${await homeOf(machine)}/.agents/skills/ian-reviewer`;
-  const prompts = [...Object.keys(LENSES).map((lens) => lensPrompt(pr, lens, dir)), judgePrompt(pr, dir, voice)];
-  const models = config().models;
-  const terminal = await startHeadless(id, [dir, pr.repo, String(pr.number), await checkoutFor(pr.repo, machine), models.review, models.judge, ...prompts], machine);
+  const terminal = await startHeadless(id, [dir, pr.repo, String(pr.number), await checkoutFor(pr.repo, machine)], machine);
   await updateStore((state) => {
     state.runs[id] = { id, kind: "review", interactive: false, machine, repo: pr.repo, number: pr.number, title: pr.title, headSha: pr.headSha ?? null, startedAt: new Date().toISOString(), status: "running", terminal, ...(then ? { then, pr: prSnapshot(pr) } : {}) };
   });
@@ -127,15 +88,17 @@ function parseFindings(text, run) {
     try {
       const value = JSON.parse(trimmed);
       if (!value.title && !value.body) continue;
+      // The template's `sources` (review, ian) show where the lens badge was,
+      // and its /review `category` where the severity was.
       out.push({
         id: `${run.id}-${out.length + 1}`,
         runId: run.id,
-        lens: value.lens ?? null,
+        lens: Array.isArray(value.sources) ? value.sources.join("+") : (value.lens ?? null),
         path: value.path ?? null,
         line: Number.isInteger(value.line) ? value.line : null,
         title: String(value.title ?? value.body).slice(0, 200),
         body: String(value.body ?? ""),
-        severity: value.severity ?? null,
+        severity: value.category ? String(value.category).toLowerCase() : (value.severity ?? null),
         confidence: typeof value.confidence === "number" ? value.confidence : null,
         reason: value.reason ?? null,
         comment: value.comment ? String(value.comment) : null,
@@ -176,10 +139,12 @@ async function syncRunning() {
   if (!finished.length) return false;
   const findingsByRun = {};
   const reviewedHeads = {};
+  const bodies = {};
   for (const run of finished) {
     if (statuses[run.id].status !== "done" || run.kind !== "review") continue;
     reviewedHeads[run.id] = (await readRunFile(run.machine ?? null, run.id, "head")).trim() || run.headSha;
     findingsByRun[run.id] = parseFindings(await readRunFile(run.machine ?? null, run.id, "findings.jsonl"), { ...run, headSha: reviewedHeads[run.id] });
+    bodies[run.id] = (await readRunFile(run.machine ?? null, run.id, "body.md")).trim();
   }
   await updateStore((state) => {
     state.postedFindings ??= {};
@@ -193,6 +158,7 @@ async function syncRunning() {
       const findings = findingsByRun[run.id];
       if (!findings) continue;
       target.headSha = reviewedHeads[run.id] ?? target.headSha;
+      target.reviewBody = bodies[run.id] || null;
       target.findingCount = findings.length;
       const key = prKey(run.repo, run.number);
       const current = state.findingsFrom[key];
@@ -238,7 +204,7 @@ async function postPendingFindings() {
     if (!claimed || store().findingsFrom?.[key]?.runId !== run.id || !findings.length) continue;
     const title = `#${run.pr.number} ${run.pr.title}`;
     try {
-      const result = await postFindingsReview(run.pr, findings, findings[0].headSha);
+      const result = await postFindingsReview(run.pr, findings, findings[0].headSha, store().runs[run.id]?.reviewBody);
       if (result.ok) await markFindingsPosted(key, findings.map((finding) => finding.id));
       else notify({ title, body: `Couldn't post the agent review's findings; use Post to PR on the Findings tab: ${result.message}`, level: "error", timeout: 12000 });
     } catch (error) {

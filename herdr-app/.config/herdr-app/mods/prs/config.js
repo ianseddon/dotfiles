@@ -7,7 +7,6 @@ export const DEFAULT_CONFIG = {
   runner: { machine: null },
   checkouts: {},
   trunk: { repo: "PostHog/posthog", machine: null },
-  models: { review: "cpa/claude-sonnet", judge: "cpa/claude-opus" },
   notifications: true,
   status: { services: DEFAULT_SERVICES },
 };

@@ -1,6 +1,7 @@
 {
   "id": "root",
   "type": "column",
+  "terminal_menu": "menu-wt",
   "titlebar": "none",
   "traffic_lights": [12, 16],
   "background": "canvas",
@@ -55,7 +56,7 @@
                       },
                       "min": 90,
                       "content": {
-                        "mod": "spaces"
+                        "mod": "spaces-wt"
                       }
                     },
                     {
@@ -99,7 +100,7 @@
                   },
                   "window_drag": true,
                   "content": {
-                    "mod": "tabs"
+                    "mod": "tabs-wt"
                   }
                 },
                 {
@@ -165,6 +166,13 @@
                               "content": {
                                 "mod": "changes"
                               }
+                            },
+                            {
+                              "id": "prs",
+                              "type": "block",
+                              "content": {
+                                "mod": "branch-pr"
+                              }
                             }
                           ]
                         }
@@ -178,13 +186,38 @@
         },
         {
           "id": "board",
-          "type": "block",
-          "content": {
-            "mod": "work-board",
-            "props": {
-              "role": "board"
+          "type": "row",
+          "children": [
+            {
+              "id": "board-columns",
+              "type": "block",
+              "content": {
+                "mod": "work-board",
+                "props": {
+                  "role": "board"
+                }
+              }
+            },
+            {
+              "id": "board-pr",
+              "type": "column",
+              "hidden": true,
+              "size": {
+                "px": 368
+              },
+              "min": 280,
+              "max": 900,
+              "children": [
+                {
+                  "id": "board-pr-body",
+                  "type": "block",
+                  "content": {
+                    "mod": "branch-pr"
+                  }
+                }
+              ]
             }
-          }
+          ]
         }
       ]
     },
@@ -199,6 +232,16 @@
         "props": {
           "role": "bar"
         }
+      }
+    },
+    {
+      "id": "pane-nav",
+      "type": "block",
+      "size": {
+        "px": 0
+      },
+      "content": {
+        "mod": "pane-nav"
       }
     }
   ]

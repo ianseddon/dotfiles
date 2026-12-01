@@ -16,10 +16,11 @@ import {
   checking,
   closeOverlay,
   exec,
-  home,
   keys,
   layout,
+  machines,
   nextCommand,
+  notify,
   openOverlay,
   panes,
   props,
@@ -42,6 +43,54 @@ const STALE_HOT_DAYS = 3;
 const JIRA_KEY_RE = /\b([A-Z][A-Z0-9]{1,9}-\d+)\b/i;
 const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "HEAD"]);
 const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+// Creating a worktree runs worktrunk's blocking pre-start hooks; exec caps at 10 minutes.
+const WORKTREE_TIMEOUT_MS = 600_000;
+
+// Runs on the machine that will host the space: finds a checkout of
+// <owner>/<repo> (its remote URL must match), then lets worktrunk switch to the
+// target's worktree, creating it at the configured worktree-path when needed.
+// Checkouts have no fixed home, so it tries the usual places, then the
+// folders of that machine's open spaces.
+// Several clones (mine, firstmate's homes) share worktrunk's folder, so the
+// worktree may already exist under another clone; wt then refuses with
+// "Directory already exists". That worktree is reused when it is on the branch.
+// Args: owner, repo, target (a branch or pr:<N>), branch, extra candidate folders.
+// stdout: `wt switch --format json` ({ action, branch, path }).
+// stderr: "checkout: <dir>" first, then wt's own messages.
+const WT_SWITCH_SCRIPT = `
+owner=$1 repo=$2 target=$3 branch=$4
+shift 4
+want=$(printf '%s/%s' "$owner" "$repo" | tr '[:upper:]' '[:lower:]')
+is_checkout() {
+  git -C "$1" config --get-regexp '^remote\\..*\\.url$' 2>/dev/null | {
+    while read -r _ url; do
+      url=$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')
+      url=\${url%/}
+      url=\${url%.git}
+      case $url in */"$want" | *:"$want") exit 0 ;; esac
+    done
+    exit 1
+  }
+}
+for dir in "$HOME/dev/github.com/$owner/$repo" "$HOME/dev/$repo" "$HOME"/dev/*/"$repo" "$HOME/$repo" "$HOME/dev/wt/$owner/$repo"/* "$@"; do
+  [ -d "$dir" ] && is_checkout "$dir" || continue
+  printf 'checkout: %s\\n' "$dir" >&2
+  err=$(mktemp)
+  wt -C "$dir" switch "$target" --no-cd --format json 2>"$err" && { rm -f "$err"; exit 0; }
+  status=$?
+  existing=$(sed -n 's/.*Directory already exists: //p' "$err" | head -n 1)
+  case $existing in "~"/*) existing="$HOME\${existing#\\~}" ;; esac
+  if [ -n "$existing" ] && [ -n "$branch" ] && [ "$(git -C "$existing" branch --show-current 2>/dev/null)" = "$branch" ]; then
+    rm -f "$err"
+    printf '{"action":"existing","branch":"%s","path":"%s"}\\n' "$branch" "$existing"
+    exit 0
+  fi
+  cat "$err" >&2; rm -f "$err"
+  exit $status
+done
+echo "No checkout of $owner/$repo found on this machine." >&2
+exit 3
+`;
 
 const COLUMNS = [
   {
@@ -103,6 +152,24 @@ function toggleView() {
   setView(activeView() === "board" ? "workspace" : "board");
 }
 
+// The PR details drawer beside the board's columns: a branch-pr copy in the
+// layout's hidden `board-pr` column (layouts/work-board.json).
+const PR_DRAWER_ID = "board-pr";
+
+function prDrawerShown() {
+  const node = findNode(layout(), PR_DRAWER_ID);
+  return Boolean(node && !node.hidden);
+}
+
+// branch-pr opens a PR asked for through shared `branch-pr.open` when the ask
+// names the shown space and is under 10 seconds old; `repo` lets it show a PR
+// from any repository, whatever that space's checkout is.
+function showPrDetails(item) {
+  const space = spaces().find((s) => s.active);
+  setShared("branch-pr.open", { space: space?.id ?? null, number: item.number, repo: item.repo, at: Date.now() });
+  run("layout.show", { id: PR_DRAWER_ID });
+}
+
 function cachePath() {
   return `${appHome()}/work-board-cache.json`;
 }
@@ -150,6 +217,283 @@ function cleanPrTitle(title, jiraKey) {
 function extractJiraKey(text) {
   const m = text?.match(JIRA_KEY_RE);
   return m ? m[1].toUpperCase() : null;
+}
+
+function lastLines(text, count) {
+  return (text ?? "").trim().split("\n").slice(-count).join("\n");
+}
+
+// The problems on a PR that an agent can fix, as short labels.
+function fixProblems(item) {
+  if (item.kind !== "pr") return [];
+  const problems = [];
+  if (item.mergeable === "CONFLICTING") problems.push("conflicts");
+  if (item.unresolvedNeedsMe > 0) {
+    problems.push(`${item.unresolvedNeedsMe} ${item.unresolvedNeedsMe === 1 ? "thread" : "threads"}`);
+  }
+  if (item.reviewDecision === "CHANGES_REQUESTED") problems.push("changes requested");
+  if (item.ciState === "FAILURE" || item.ciState === "ERROR") problems.push("CI failed");
+  return problems;
+}
+
+// The PR's facts, which start every dispatched agent's task.
+function prFacts(item) {
+  return [
+    `PR #${item.number} in ${item.repo}: ${item.rawTitle}`,
+    item.url,
+    `You are in its worktree, on branch \`${item.branch}\`. Its base is \`${item.baseBranch}\`.`,
+  ].join("\n");
+}
+
+// The task for the pr-fix template: the PR's facts and the problems flagged.
+function fixTask(item) {
+  const threads = item.unresolvedNeedsMe;
+  const flagged = [
+    item.mergeable === "CONFLICTING" && `- Merge conflicts with \`${item.baseBranch}\`.`,
+    threads > 0 && `- ${threads} unresolved review ${threads === 1 ? "thread" : "threads"} waiting on me.`,
+    item.reviewDecision === "CHANGES_REQUESTED" && "- A reviewer requested changes.",
+    (item.ciState === "FAILURE" || item.ciState === "ERROR") && "- CI failed on the latest commit.",
+  ].filter(Boolean);
+
+  return [prFacts(item), "The work board flags:", ...flagged].join("\n");
+}
+
+// What the board can dispatch Pi to do to a PR, by request kind: the hc
+// template and its task. The templates (herdr-core/.config/herdr-core/templates
+// in the dotfiles) hold the policy, so other agents can dispatch the same
+// agent with `hc run <template>`.
+/** @type {Record<string, { template: string, task: (item: any) => string }>} */
+const DISPATCHES = {
+  fix: { template: "pr-fix", task: fixTask },
+  modernize: { template: "pr-modernize", task: prFacts },
+};
+
+// Machines are named as in `hc machine ls`; null is this computer.
+function machineLabel(machine) {
+  return machine ?? "this computer";
+}
+
+// The app prefixes remote space and tab ids with "<machine>/"; labels and hc
+// use the id as that machine knows it.
+function appId(id, machine) {
+  return machine ? `${machine}/${id}` : id;
+}
+
+function localId(id, machine) {
+  return machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+}
+
+// An hc terminal name or Herdr id: lowercase letters, digits, "-" and "_".
+function slug(text, max) {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, max);
+}
+
+// A command that opens a tab running `argv` in `folder` on `machine`: in a
+// space there (the shown one first), else in a new space.
+function tabOn(machine, folder, name, argv) {
+  const onMachine = spaces().filter((s) => (s.machine ?? null) === machine);
+  const space = onMachine.find((s) => s.active) ?? onMachine[0];
+  if (space) return { name: "tab.new", args: { space: space.id, name, folder, argv } };
+  return { name: "space.new", args: { name, folder, argv, machine: machine ?? "" } };
+}
+
+// Switches to (or creates) a worktree with worktrunk on `machine`. Returns its
+// path, or null after reporting why as a notification.
+async function switchWorktree({ repo, number, branch, machine }) {
+  const [owner, repoName] = repo.split("/");
+  const target = number ? `pr:${number}` : branch;
+  const folders = spaces()
+    .filter((s) => (s.machine ?? null) === machine && s.folder)
+    .map((s) => s.folder);
+
+  let res;
+  try {
+    res = await exec("sh", ["-c", WT_SWITCH_SCRIPT, "sh", owner, repoName, target, branch ?? "", ...folders], {
+      on: machine,
+      timeout: WORKTREE_TIMEOUT_MS,
+    });
+  } catch (err) {
+    notify({ title: `Could not open ${branch}`, body: String(err?.message ?? err), level: "error" });
+    return null;
+  }
+
+  // wt prints its JSON result even when a later step (such as a hook) fails,
+  // and the worktree it created stays in place.
+  let path = null;
+  try {
+    path = JSON.parse(res.stdout).path ?? null;
+  } catch {
+    // No result: wt failed before it had a worktree.
+  }
+
+  const checkout = res.stderr.match(/^checkout: (.+)$/m)?.[1] ?? null;
+  const stderr = res.stderr.replace(/^checkout: .+\n?/m, "");
+
+  // Project hooks run only once the user approves them, and wt can't ask
+  // without a terminal. Approving is their trust decision, so never pass
+  // --yes: open the review in a tab instead.
+  if (!path && checkout && /needs approval/.test(stderr)) {
+    notify({
+      title: `${repo} hooks need your approval`,
+      body: `Click to review them in a new tab on ${machineLabel(machine)}, then try again.`,
+      level: "warning",
+      timeout: 30_000,
+      action: tabOn(machine, checkout, "wt approvals", ["wt", "config", "approvals", "add"]),
+    });
+    return null;
+  }
+
+  if (res.code !== 0) {
+    notify({
+      title: path ? `${branch}: worktree opened with errors` : `Could not open ${branch}`,
+      body: lastLines(stderr, 6) || `wt exited with code ${res.code}`,
+      level: path ? "warning" : "error",
+      timeout: 15_000,
+    });
+  }
+  return path;
+}
+
+// Opens the PR's worktree on `machine` as a new space, with `argv` (an agent)
+// in its first tab when the request names one (branch-pr's Open with).
+async function openWorktree(request) {
+  const path = await switchWorktree(request);
+  if (!path) return;
+  run("space.new", {
+    name: request.name,
+    folder: path,
+    machine: request.machine ?? "",
+    ...(request.argv ? { argv: request.argv } : {}),
+  });
+  setView("workspace");
+}
+
+// Starts the request's template (DISPATCHES) in the PR's worktree on
+// `machine`. It goes through hc, not space.new, so the template's policy is
+// shared with other dispatchers and hc confirms the task arrived. Herdr labels
+// put the agent in the window: in a new tab of the PR's space on that machine,
+// else in a new space.
+async function dispatchAgent(cx, request) {
+  const { kind, repo, number, name, machine, task } = request;
+  const { template } = DISPATCHES[kind];
+  const path = await switchWorktree(request);
+  if (!path) return;
+
+  const existing = spaces().find((s) => s.id === request.space && (s.machine ?? null) === machine);
+  const spaceId = existing ? localId(existing.id, machine) : slug(`pr-${repo}-${number}`, 64);
+  const tabId = `${kind}-${number}-${Date.now().toString(36)}`;
+  const args = [
+    "run", "--bg", "--json", "--no-parent",
+    "--name", slug(`${kind}-${repo.split("/")[1]}-${number}`, 32),
+    "--cwd", path,
+    "--label", `herdr.space=${spaceId}`,
+    "--label", `herdr.tab=${tabId}`,
+    ...(machine ? ["--on", machine] : []),
+    template, task,
+  ];
+
+  // hc waits up to 60 seconds for the agent to be ready for its task.
+  let res;
+  try {
+    res = await exec("hc", args, { timeout: 120_000 });
+  } catch (err) {
+    notify({ title: `Could not dispatch Pi to #${number}`, body: String(err?.message ?? err), level: "error" });
+    return;
+  }
+
+  let launched = null;
+  try {
+    launched = JSON.parse(res.stdout);
+  } catch {
+    // No launch record: hc failed before starting anything.
+  }
+  if (res.code !== 0 || !launched?.address) {
+    let error = null;
+    try {
+      error = JSON.parse(res.stderr).error;
+    } catch {
+      // Not hc's JSON error shape.
+    }
+    const noTemplate = error?.kind === "spawn_failed" && error.message.includes(`"${template}"`);
+    notify({
+      title: `Could not dispatch Pi to #${number}`,
+      body: noTemplate
+        ? `${machineLabel(machine)} has no ${template} template. Stow the dotfiles' herdr-core package there.`
+        : error
+        ? [error.message, error.hint].filter(Boolean).join(". ")
+        : lastLines(res.stderr, 6) || `hc exited with code ${res.code}`,
+      level: "error",
+      timeout: 15_000,
+    });
+    return;
+  }
+  if (launched.first_message && !launched.first_message.sent) {
+    notify({
+      title: `Pi started for #${number}, but its task was not sent`,
+      body: `${launched.first_message.reason ?? "No reason given"}. Read its screen before sending the task again.`,
+      level: "warning",
+      timeout: 30_000,
+    });
+  }
+
+  // The window adopts labelled terminals as it hears of them. Name the new
+  // space and tab once the tab appears.
+  const spaceAppId = appId(spaceId, machine);
+  const tabAppId = appId(tabId, machine);
+  for (let i = 0; i < 40; i++) {
+    if (spaces().some((s) => s.tabs?.some((tab) => tab.id === tabAppId))) break;
+    await cx.sleep(250);
+  }
+  if (!existing) run("space.rename", { id: spaceAppId, name });
+  run("tab.rename", { id: tabAppId, name: `${kind} #${number}` });
+  run("space.select", { id: spaceAppId });
+  run("tab.select", { id: tabAppId });
+  setView("workspace");
+}
+
+// The machines a PR's worktree can open on: the machine of the PR's space
+// first, then the shown space's, then the rest.
+function machineChoices(item) {
+  const prMachine = item.space ? item.space.machine ?? null : undefined;
+  const shown = spaces().find((s) => s.active);
+  const shownMachine = shown ? shown.machine ?? null : undefined;
+  const rank = (name) => (name === prMachine ? 0 : name === shownMachine ? 1 : 2);
+  return machines()
+    .map(({ name, layout }) => ({
+      name,
+      layout,
+      note: [
+        name === prMachine && "PR's space",
+        name === shownMachine && "shown",
+        layout === "loading" && "connecting",
+        layout === "unavailable" && "offline",
+      ]
+        .filter(Boolean)
+        .join(" \u00b7 "),
+    }))
+    .sort((a, b) => rank(a.name) - rank(b.name));
+}
+
+// Hands an open-worktree or dispatch request to the bar, which outlives the menu.
+function requestWorktree(item, kind, machine) {
+  setShared("work-board.worktreeRequest", {
+    kind,
+    repo: item.repo,
+    number: item.number,
+    branch: item.branch,
+    name: item.jiraKey ? `${item.jiraKey} ${item.branch}` : item.branch,
+    machine,
+    space: item.space?.id ?? null,
+    label: DISPATCHES[kind]
+      ? `Dispatching Pi to ${kind} #${item.number} on ${machineLabel(machine)}`
+      : `Opening ${item.branch} on ${machineLabel(machine)}`,
+    task: DISPATCHES[kind]?.task(item) ?? null,
+  });
+  run("work-board.open-worktree");
 }
 
 function sanitizeBranchSlug(branch) {
@@ -236,6 +580,8 @@ function buildBoardModel(snapshot) {
       url: pr.url,
       branch: pr.branch,
       isStacked: pr.isStacked,
+      baseBranch: pr.baseBranch,
+      reviewDecision: pr.reviewDecision,
       title: cleanPrTitle(pr.title, pr.jiraKey),
       rawTitle: pr.title,
       reason: pr.reason,
@@ -365,6 +711,9 @@ export default class WorkBoard extends View {
     cx.timer.every(CLOCK_MS, (cx) => cx.notify());
 
     if (role === "bar") {
+      // Shared state outlives the app; a switch cut short by a restart is not running.
+      setShared("work-board.opening", []);
+
       // Load persisted cache immediately so the UI never waits on the network.
       cx.spawn(async (cx) => {
         try {
@@ -391,6 +740,7 @@ export default class WorkBoard extends View {
           const cmd = await nextCommand();
           if (cmd === "toggle") toggleView();
           else if (cmd === "refresh") this.refresh(cx);
+          else if (cmd === "open-worktree") this.openWorktree(cx);
           cx.notify();
         }
       });
@@ -431,6 +781,29 @@ export default class WorkBoard extends View {
     });
   }
 
+  // Runs in the bar, which outlives the card menu that asked for it.
+  openWorktree(cx) {
+    const request = shared("work-board.worktreeRequest");
+    setShared("work-board.worktreeRequest", null);
+    if (!request) return;
+    const opening = shared("work-board.opening") ?? [];
+    if (opening.includes(request.label)) return;
+    setShared("work-board.opening", [...opening, request.label]);
+
+    cx.spawn(async (cx) => {
+      try {
+        if (DISPATCHES[request.kind]) await dispatchAgent(cx, request);
+        else await openWorktree(request);
+      } finally {
+        setShared(
+          "work-board.opening",
+          (shared("work-board.opening") ?? []).filter((label) => label !== request.label)
+        );
+        cx.notify();
+      }
+    });
+  }
+
   paletteHint() {
     const mac = window()?.platform === "macos";
     const mod = {
@@ -451,6 +824,7 @@ export default class WorkBoard extends View {
   renderBar(t) {
     const snap = shared("work-board.snapshot");
     const isLoading = Boolean(shared("work-board.loading"));
+    const opening = shared("work-board.opening") ?? [];
     const inBoard = activeView() === "board";
     const allAgents = agents();
     const blockedCount = allAgents.filter((a) => a.status === "blocked").length;
@@ -550,6 +924,17 @@ export default class WorkBoard extends View {
           )
       )
       .child(div().flex_1())
+      // Worktrees that worktrunk is still switching to or creating
+      .when(opening.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .gap(6)
+            .items_center()
+            .max_w(260)
+            .child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900))
+            .child(div().truncate().child(`${opening.join(", ")}…`))
+        )
+      )
       // Right side: agent count + refresh status + command palette
       .child(
         h_flex()
@@ -575,35 +960,47 @@ export default class WorkBoard extends View {
       );
   }
 
+  menuRow(t, overlay, id, label, sub, action, { accent = false, disabled = false } = {}) {
+    return h_flex()
+      .id(id)
+      .h(30)
+      .px(10)
+      .gap(8)
+      .rounded(6)
+      .items_center()
+      .text_color(disabled ? t.dim : accent ? t.accent : t.foreground)
+      .when(!disabled, (el) =>
+        el
+          .cursor_pointer()
+          .hover((s) => s.bg(t.hover))
+          .on_click(() => {
+            closeOverlay(overlay);
+            action();
+          })
+      )
+      .child(div().flex_1().truncate().text_size(12).child(label))
+      .when(Boolean(sub), (el) => el.child(div().max_w(140).truncate().text_size(10.5).text_color(t.dim).child(sub)));
+  }
+
+  menuHeader(t, text) {
+    return div().px(10).pt(4).pb(6).text_size(11).text_color(t.muted).truncate().child(text);
+  }
+
   // ---- Role: "card-menu" (pointer popup) ----
   renderCardMenu(t) {
     const { item, overlay } = props();
     if (!item) return div();
+    const row = (...args) => this.menuRow(t, overlay, ...args);
 
-    const menuItem = (id, label, sub, action, accent = false) =>
-      h_flex()
-        .id(id)
-        .h(30)
-        .px(10)
-        .gap(8)
-        .rounded(6)
-        .items_center()
-        .cursor_pointer()
-        .text_color(accent ? t.accent : t.foreground)
-        .hover((s) => s.bg(t.hover))
-        .on_click(() => {
-          closeOverlay(overlay);
-          action();
-        })
-        .child(div().flex_1().truncate().text_size(12).child(label))
-        .when(Boolean(sub), (el) => el.child(div().text_size(10.5).text_color(t.dim).child(sub)));
-
-    const activeSpace = spaces().find((s) => s.active);
-    const targetMachine = activeSpace?.machine ?? null;
-    const wtPath =
-      item.repo && item.branch && item.repo.includes("/")
-        ? `${targetMachine ? "~" : home()}/dev/wt/${item.repo}/${sanitizeBranchSlug(item.branch)}`
-        : null;
+    const canOpenWorktree = Boolean(item.repo?.includes("/") && item.branch);
+    const problems = canOpenWorktree ? fixProblems(item) : [];
+    const choices = machineChoices(item);
+    // With one machine there is nothing to pick: act at once.
+    const onMachine = (kind) => () => {
+      if (choices.length === 1) requestWorktree(item, kind, choices[0].name);
+      else openOverlay({ mod: "work-board", props: { role: "machine-menu", item, kind }, kind: "popup", at: "pointer", width: 240 });
+    };
+    const more = choices.length > 1 ? " \u203a" : "";
 
     return v_flex()
       .w_full()
@@ -611,44 +1008,57 @@ export default class WorkBoard extends View {
       .gap(2)
       .bg(t.popover)
       .child(
-        div()
-          .px(10)
-          .pt(4)
-          .pb(6)
-          .text_size(11)
-          .text_color(t.muted)
-          .truncate()
-          .child(
-            [item.jiraKey, item.number ? `#${item.number}` : null, item.repoShort]
-              .filter(Boolean)
-              .join(" · ")
-          )
-      )
-      .when(Boolean(item.space || item.topAgent), (el) =>
-        el.child(menuItem("cm-focus", "Zoom into workspace", item.space?.name ?? "", () => focusItem(item), true))
-      )
-      .when(Boolean(item.url), (el) =>
-        el.child(menuItem("cm-pr", "Open PR in browser", `#${item.number}`, () => openExternal(item.url)))
-      )
-      .when(Boolean(item.jira?.url), (el) =>
-        el.child(menuItem("cm-jira", "Open Jira ticket", item.jiraKey, () => openExternal(item.jira.url)))
-      )
-      .when(!item.space && Boolean(wtPath), (el) =>
-        el.child(
-          menuItem("cm-wt", "Open worktree space", targetMachine ?? "local", () => {
-            const args = {
-              name: item.jiraKey ? `${item.jiraKey} ${item.branch}` : item.branch,
-              folder: wtPath,
-            };
-            if (targetMachine) args.machine = targetMachine;
-            run("space.new", args);
-            setView("workspace");
-          })
+        this.menuHeader(
+          t,
+          [item.jiraKey, item.number ? `#${item.number}` : null, item.repoShort].filter(Boolean).join(" \u00b7 ")
         )
       )
+      .when(Boolean(item.space || item.topAgent), (el) =>
+        el.child(row("cm-focus", "Zoom into workspace", item.space?.name ?? "", () => focusItem(item), { accent: true }))
+      )
+      .when(canOpenWorktree && Boolean(item.number), (el) =>
+        el.child(row("cm-details", "PR details", `#${item.number}`, () => showPrDetails(item), { accent: !item.space }))
+      )
+      .when(Boolean(item.url), (el) =>
+        el.child(row("cm-pr", "Open PR in browser", `#${item.number}`, () => openExternal(item.url)))
+      )
+      .when(Boolean(item.jira?.url), (el) =>
+        el.child(row("cm-jira", "Open Jira ticket", item.jiraKey, () => openExternal(item.jira.url)))
+      )
+      .when(!item.space && canOpenWorktree, (el) =>
+        el.child(row("cm-wt", `Open worktree space${more}`, "", onMachine("open")))
+      )
+      .when(problems.length > 0, (el) =>
+        el.child(row("cm-fix", `Dispatch Pi to fix${more}`, problems.join(" \u00b7 "), onMachine("fix")))
+      )
+      .when(canOpenWorktree && item.kind === "pr", (el) =>
+        el.child(row("cm-modernize", `Dispatch Pi to modernize${more}`, `onto ${item.baseBranch}`, onMachine("modernize")))
+      )
       .child(div().h(1).my(3).bg(t.border))
-      .child(menuItem("cm-close", "Dismiss", "Esc", () => {}));
+      .child(row("cm-close", "Dismiss", "Esc", () => {}));
   }
+
+  // ---- Role: "machine-menu" (pointer popup from the card menu) ----
+  renderMachineMenu(t) {
+    const { item, kind, overlay } = props();
+    if (!item) return div();
+    const verb = /** @type {Record<string, string>} */ ({ fix: "Fix", modernize: "Modernize" })[kind] ?? "Open";
+
+    return v_flex()
+      .w_full()
+      .p(6)
+      .gap(2)
+      .bg(t.popover)
+      .child(this.menuHeader(t, `${verb} #${item.number} on\u2026`))
+      .children(
+        machineChoices(item).map((m, i) =>
+          this.menuRow(t, overlay, `mm-${i}`, machineLabel(m.name), m.note, () => requestWorktree(item, kind, m.name), {
+            disabled: m.layout === "unavailable",
+          })
+        )
+      );
+  }
+
 
   // ---- Role: "board" (full-window 5-column pipeline) ----
   renderChip(t, id, label, active, onClick) {
@@ -1048,6 +1458,11 @@ export default class WorkBoard extends View {
                 })
               )
               .child(
+                this.renderChip(t, "wb-pr-panel", "PR panel", prDrawerShown(), () => {
+                  run(prDrawerShown() ? "layout.hide" : "layout.show", { id: PR_DRAWER_ID });
+                })
+              )
+              .child(
                 this.renderChip(t, "wb-refresh", isLoading ? "Refreshing..." : "↻ Refresh", false, () => {
                   run("work-board.refresh");
                 })
@@ -1189,6 +1604,7 @@ export default class WorkBoard extends View {
     const t = theme();
     if (this.role === "bar") return this.renderBar(t);
     if (this.role === "card-menu") return this.renderCardMenu(t);
+    if (this.role === "machine-menu") return this.renderMachineMenu(t);
     return this.renderBoard(t, cx);
   }
 }

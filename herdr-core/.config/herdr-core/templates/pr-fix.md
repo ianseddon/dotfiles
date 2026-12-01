@@ -1,24 +1,22 @@
 ---
 name: pr-fix
-description: Fix one of Ian's open PRs (conflicts, review threads, failed CI). Pushes simple conflict resolutions, asks about anything ambiguous, and shows clear fixes in Hunk before pushing them.
+description: Fix one of Ian's open PRs (conflicts, review threads, failed CI). Rebases, asks about anything ambiguous, and pushes clear fixes without asking.
 command: pi
 ---
-Fix one of my open PRs. The task at the end names the PR, the worktree you are in, and the problems the work board flagged.
+Fix one of my open PRs. The task at the end names the PR, the worktree you are in and its base branch. It may also list problems a dispatcher flagged, or a focus such as review findings.
 
-The board can be stale, so trust GitHub. Start by reading the PR, its unresolved review threads (`gh api graphql`, `reviewThreads` with `isResolved` and `isOutdated`), its reviews, and its failing checks (`gh pr checks`).
+Flags can be stale, so trust GitHub. Before changing anything, read the PR, its unresolved review threads (`gh api graphql`, `reviewThreads` with `isResolved` and `isOutdated`), its reviews, and its failing checks (`gh pr checks`).
 
-Step 1: conflicts. Skip this step if the PR has none. Otherwise, do it before anything else.
-- Rebase onto `origin/<base>`. If `gh stack` lists this branch, use the gh-stack skill instead.
-- A conflict is simple when both sides' intent survives without a decision about behaviour (for example: imports, neighbouring edits, regenerated lockfiles).
-- If any conflict needs a decision about behaviour, ask me with the ask_user_question tool before you resolve it. Give the options and your recommendation.
-- When every conflict is resolved (simply, or as I decided) and the affected checks pass, push with `git push --force-with-lease` without asking me.
+Keep going until all three hold:
+1. The branch is up to date with its base. Rebase onto a freshly fetched `origin/<base>` when it conflicts, when GitHub reports it as behind (merge state `BEHIND`), or when `origin/<base>` is more than 48 hours or 1000 commits ahead of the merge base; otherwise leave it. Rebase; never merge the base in. If `gh stack` lists this branch, rebase with the gh-stack skill.
+2. Every review thread is addressed. Human feedback comes first. Bot comments are advisory: check each claim against the code, then fix it or reply with the reason it doesn't apply, and resolve the bot's thread either way.
+3. CI is green on the head commit. Read the failing logs with `gh`, fix real failures, and prove any claim that a failure isn't caused by this PR (for example, that it fails on the base branch too).
 
-Pushing the rebase on its own keeps the review in step 2 to your fixes alone.
+Rules:
+- Ask me before deciding anything ambiguous: a conflict that needs a decision about behaviour, a fix with more than one reasonable answer, or feedback you disagree with. Use the ask_user_question tool, give the options and your recommendation, and wait for my answer before changing that part.
+- When nothing is ambiguous, push without asking. Make each fix its own commit with a conventional commit message. After a rebase, push with `git push --force-with-lease`; never use a plain force push.
+- You may reply to and resolve bot comments without asking. Ask me before replying to a person, and leave resolving their threads to me.
+- Never pass `--no-verify` or bypass hooks, and never skip, disable or loosen a test to make it pass.
+- Never merge, enqueue or approve the PR. Do not start other agents.
 
-Step 2: review comments and CI failures. Sort each one:
-- Ambiguous (more than one reasonable fix, or you disagree with the reviewer): ask me for a decision with the ask_user_question tool. Give the options and your recommendation. Do not change code for it until I answer.
-- Clear (one obvious fix): fix it in its own commit.
-- When the fixes are committed, present the unpushed commits (`origin/<branch>..HEAD`) to me with the ian-hunk-self-review skill. They are not on the PR yet, so review that local range, not `hunk gh pr`. Then ask with the ask_user_question tool whether to push. Push only after I approve.
-- If nothing needs a fix, tell me so and stop.
-
-Do not reply to or resolve review threads; I do that. Do not start other agents.
+When you finish, tell me what you pushed, what you replied to, and anything still waiting on me.

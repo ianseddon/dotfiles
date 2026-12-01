@@ -3,14 +3,6 @@
   "defaultProvider": "cpa",
   "defaultModel": "claude-opus",
   "defaultThinkingLevel": "high",
-  "enabledModels": [
-    "cpa/claude-opus",
-    "cpa/claude-fable",
-    "cpa/claude-sonnet",
-    "cpa/kimi-k3.1-pro",
-    "cpa/opencode-go/kimi-k3.1-pro",
-    "cpa/gpt-6.1-sol"
-  ],
   "packages": [
     "npm:pi-wakatime",
     "npm:pi-web-access",

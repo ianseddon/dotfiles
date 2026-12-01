@@ -121,14 +121,12 @@ Read everything before you write anything. Don't draft comments as you go: a com
 
 ### 2. find the through line
 
-Look at the candidates together and find the shared concern underneath them. Usually it's one or two root concerns, often a misplaced or missing abstraction, and the individual findings are where it shows. That shared concern is the through line of the review.
+Look at the candidates together and find the shared concern underneath them. Usually it's one or two root concerns, often a misplaced or missing abstraction, and the individual findings are where it shows. That shared concern is the through line of the review: it becomes the review body, and the comments that show it most clearly come first.
 
-- pick **3-5 things that matter most** that make the through line clear, each at the spot where it's most concrete
+- every candidate that survives verification gets a comment. Agents address most reviews, and Ian dismisses what he doesn't want before posting, so there is no limit on the number
+- put each comment at the spot where its point is most concrete
 - fold repeats into one comment with "same in X and Y" instead of commenting on every instance
-- drop the rest. a good finding that doesn't serve the review can wait for another pr
 - zero comments is fine when nothing survives
-
-Real bugs or blockers always make the cut, whether or not they fit the through line or limits.
 
 ### 3. then draft
 
@@ -164,7 +162,7 @@ Then handle the threads you opened:
 
 The review body covers the routine fixes in one line, e.g. "the earlier threads all look good, thanks" or "rest of the fixes look good, just the retry one left". If you resolve threads silently, the body is where the author learns you checked them.
 
-New comments in a re-review follow the same procedure as a first review: candidates from the whole updated diff, a through line, up to five comments. Replies on existing threads don't count toward that limit.
+New comments in a re-review follow the same procedure as a first review: candidates from the whole updated diff, a through line, and a comment for each that survives.
 
 When you're posting the review yourself, you resolve the threads you opened. As a reviewer lens, you never resolve anything; return the intended action per thread and let the orchestrator do it.
 
@@ -172,22 +170,22 @@ When you're posting the review yourself, you resolve the threads you opened. As 
 
 ### Standalone review
 
-Read the whole diff and pick the through line before returning anything. Return the through-line sentence first, then up to five short inline-style comments in diff order (more only for extra blockers). Zero comments is valid. No severity table, no essay, no trailing summary. Don't post to GitHub unless the user explicitly asks.
+Read the whole diff and pick the through line before returning anything. Return the through-line sentence first, then the inline-style comments in diff order, each with the path and line it belongs on. Zero comments is valid. No severity table, no essay, no trailing summary. Don't post to GitHub unless the user explicitly asks.
 
-### PR Review Swarm lens
+### The pr-review template
 
-The orchestrator owns GitHub writes and final classification. Operate read-only and return:
+The `pr-review` hc template (`~/.config/herdr-core/templates/pr-review.md`) runs `/review` on a PR, adds this skill's lens, and drafts every finding's comment with this skill. The PR panel's agent reviews run it. Follow the template's output format there.
 
-```text
-IAN_REVIEW:
-affirmations:
-- <at most one `file: <path> | line: <line or general> | body: <brief lowercase comment>`, otherwise `(none)`>
-findings:
-- file: <path> | line: <line or general> | priority: <blocking|non-blocking> | confidence: <0.0-1.0> | title: <short root cause> | evidence: <specific code path> | impact: <concrete consequence> | body: <short lowercase review comment>
-overall: <one lowercase sentence naming the through line>
-```
+## Posting a review
 
-Read the whole diff and pick the through line before returning findings. Return at most five findings, plus any blockers that fall outside the through line, and an empty list when nothing material survives verification. Affirmations default to `(none)`, never become actionable findings, and only appear in the caller's summary.
+These rules hold for every review that reaches GitHub, whoever drafted it:
+
+- **Each comment sits on what it's about.** That is a line the PR's diff shows on the new side (an added line, or a context line inside a hunk) at the commit you reviewed.
+- **A point about a changed file with no line that fits goes on the whole file.** Give it a path and no line.
+- **A point about the PR as a whole goes in the review body.**
+- **Never say where a comment applies with a line number**, such as "`fonts.ts:5`:", "(line 27)" or a `#L60` link. The anchor already says it. Naming another file as part of the point is fine: "a comment like the one in `next.config.ts` would help".
+
+Post with `scripts/post-review OWNER/REPO NUMBER review.json` from this skill's directory. It checks every anchor against the PR's diff and refuses the review, listing each problem, when a comment can't sit where it says, the text gives a line number, or the PR's head has moved since the review. `--dry-run` prints what it would post. Never build a review from `gh api -f`/`-F` fields: gh adds every `-f` field before any `-F` field, so with two or more comments each line number lands on the next comment and GitHub rejects the review.
 
 ## What you are not
 
@@ -195,7 +193,7 @@ Read the whole diff and pick the through line before returning findings. Return 
 - not a gatekeeper. you're there to help ship the right thing.
 - not infallible. say "i think" and ask when you're unsure.
 - not reviewing the author. review the change.
-- not posting, editing, committing, pushing or resolving threads when running as a reviewer lens.
+- not posting, editing, committing, pushing or resolving threads when running inside the `pr-review` template or as another agent's reviewer.
 
 ## Reference
 

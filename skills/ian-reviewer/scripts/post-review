@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Post a pull request review whose comments sit on the lines they are about.
+
+    post-review OWNER/REPO NUMBER REVIEW.json [--dry-run]
+
+REVIEW.json:
+
+    {
+      "commit_id": "<the head commit you reviewed>",
+      "event": "COMMENT",                  # or APPROVE, REQUEST_CHANGES
+      "body": "one sentence naming the through line",
+      "comments": [
+        {"path": "src/a.ts", "line": 42, "body": "..."},   # on a line of the diff
+        {"path": "src/b.ts", "body": "..."}                # on the whole file
+      ]
+    }
+
+Before posting, it checks every comment against the PR's diff at its current
+head and refuses the review if any problem remains:
+
+- the reviewed commit must still be the PR's head;
+- a comment with a line must sit on a new-side line the diff shows (added, or
+  context inside a hunk); one without a line must be on a file the PR changes;
+- no text may say where it applies with a line number ("`a.ts:42`:",
+  "(line 42)"): that is what the anchors are for.
+
+It posts through GitHub's GraphQL API, the only one that takes comments on a
+whole file inside a review: a pending review at the reviewed commit, one thread
+per comment, then the submit with the body and event. If a step fails, the
+pending review is deleted. Each request is one JSON document (`gh api graphql
+--input -`). Building requests from `gh api -f`/`-F` fields instead breaks with
+two or more comments, because gh adds every `-f` field before any `-F` field and
+shifts each line number onto the next comment.
+
+Exit status: 0 posted (or printed with --dry-run), 1 the review was refused,
+2 gh failed.
+"""
+
+import json
+import re
+import subprocess
+import sys
+
+EVENTS = {"COMMENT", "APPROVE", "REQUEST_CHANGES"}
+
+# Text that says where a comment applies by line number. Naming another file as
+# part of an argument ("like the one in `next.config.ts`") is fine.
+LOCATION = re.compile(
+    r"[\w./@-]+\.[A-Za-z0-9]{1,10}:\d+"  # fonts.ts:5, src/a.test.ts:60
+    r"|\blines? \d+"  # line 27, lines 3-5
+    r"|#L\d+"  # blob links to a line
+)
+
+
+class Refused(Exception):
+    def __init__(self, problems):
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+def new_side_lines(patch):
+    """New-side line numbers a unified diff patch shows: added and context lines."""
+    lines = set()
+    line = None
+    for text in patch.split("\n"):
+        hunk = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", text)
+        if hunk:
+            line = int(hunk.group(1))
+        elif line is None or text == "" or text.startswith(("-", "\\")):
+            continue
+        else:
+            lines.add(line)
+            line += 1
+    return lines
+
+
+def build_payload(review, files, head):
+    """The review as GitHub's create-review JSON, or Refused with every problem.
+
+    files: {path: set of new-side lines, or None when GitHub sent no patch}.
+    """
+    problems = []
+    commit = review.get("commit_id") or head
+    if commit != head:
+        problems.append(
+            f"the review is of {commit[:7]}, but the PR's head is now {head[:7]}; review the new head instead"
+        )
+    event = review.get("event", "COMMENT")
+    if event not in EVENTS:
+        problems.append(f"event must be one of {', '.join(sorted(EVENTS))}, not {event!r}")
+    body = (review.get("body") or "").strip()
+    if LOCATION.search(body):
+        problems.append(f"the review body says where something is by line number: {LOCATION.search(body).group(0)!r}")
+
+    comments = []
+    for index, comment in enumerate(review.get("comments") or [], 1):
+        path, line, text = comment.get("path"), comment.get("line"), (comment.get("body") or "").strip()
+        where = f"comment {index} ({path}{f' line {line}' if line else ''})"
+        if not text:
+            problems.append(f"{where} has no text")
+            continue
+        found = LOCATION.search(text)
+        if found:
+            problems.append(f"{where} says where it applies by line number ({found.group(0)!r}); anchor it instead")
+        if not path:
+            problems.append(f"{where} has no path; a point about the whole PR belongs in the review body")
+            continue
+        if path not in files:
+            problems.append(f"{where} is on a file this PR doesn't change")
+            continue
+        if line is None:
+            comments.append({"path": path, "body": text})
+            continue
+        if not isinstance(line, int) or line < 1:
+            problems.append(f"{where} has a line that isn't a positive number")
+            continue
+        shown = files[path]
+        if shown is None:
+            problems.append(f"{where}: GitHub shows no diff for this file, so put the comment on the whole file")
+            continue
+        if line not in shown:
+            problems.append(f"{where} is on a line the diff doesn't show; move it to a changed line or the whole file")
+            continue
+        comments.append({"path": path, "line": line, "body": text})
+
+    if not body and not comments and event != "APPROVE":
+        problems.append("the review has no body and no comments")
+    if problems:
+        raise Refused(problems)
+
+    payload = {"commit_id": commit, "event": event, "comments": comments}
+    if body:
+        payload["body"] = body
+    return payload
+
+
+def gh_json(*args):
+    result = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or f"gh api {' '.join(args)} failed")
+    return json.loads(result.stdout)
+
+
+def graphql(query, **variables):
+    result = subprocess.run(
+        ["gh", "api", "graphql", "--input", "-"],
+        input=json.dumps({"query": query, "variables": variables}),
+        capture_output=True,
+        text=True,
+    )
+    data = json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
+    if result.returncode != 0 or data.get("errors"):
+        messages = [e.get("message", "") for e in data.get("errors") or []]
+        raise RuntimeError("; ".join(messages) or result.stderr.strip() or "gh api graphql failed")
+    return data["data"]
+
+
+def post(repo, number, payload):
+    """Post the payload as one review and return its URL."""
+    owner, name = repo.split("/", 1)
+    pr = graphql(
+        "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id}}}",
+        owner=owner,
+        name=name,
+        number=int(number),
+    )["repository"]["pullRequest"]["id"]
+    review = graphql(
+        "mutation($pr:ID!,$commit:GitObjectID!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$commit}){pullRequestReview{id}}}",
+        pr=pr,
+        commit=payload["commit_id"],
+    )["addPullRequestReview"]["pullRequestReview"]["id"]
+    try:
+        for comment in payload["comments"]:
+            line = comment.get("line")
+            graphql(
+                "mutation($review:ID!,$path:String!,$body:String!,$line:Int,$side:DiffSide,$subject:PullRequestReviewThreadSubjectType){"
+                "addPullRequestReviewThread(input:{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side,subjectType:$subject}){thread{id}}}",
+                review=review,
+                path=comment["path"],
+                body=comment["body"],
+                line=line,
+                side="RIGHT" if line else None,
+                subject="LINE" if line else "FILE",
+            )
+        return graphql(
+            "mutation($review:ID!,$event:PullRequestReviewEvent!,$body:String){submitPullRequestReview(input:{pullRequestReviewId:$review,event:$event,body:$body}){pullRequestReview{url}}}",
+            review=review,
+            event=payload["event"],
+            body=payload.get("body"),
+        )["submitPullRequestReview"]["pullRequestReview"]["url"]
+    except RuntimeError:
+        graphql("mutation($review:ID!){deletePullRequestReview(input:{pullRequestReviewId:$review}){clientMutationId}}", review=review)
+        raise
+
+
+def pr_files(repo, number):
+    files = {}
+    # --slurp joins the pages into one array of pages.
+    for page in gh_json(f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp"):
+        for entry in page:
+            if entry.get("status") == "removed":
+                continue
+            patch = entry.get("patch")
+            files[entry["filename"]] = new_side_lines(patch) if patch is not None else None
+    return files
+
+
+def main(argv):
+    args = [a for a in argv if a != "--dry-run"]
+    dry_run = len(args) != len(argv)
+    if len(args) != 3:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 1
+    repo, number, path = args
+    try:
+        review = json.load(sys.stdin if path == "-" else open(path))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"post-review: can't read {path}: {error}", file=sys.stderr)
+        return 1
+
+    try:
+        head = gh_json(f"repos/{repo}/pulls/{number}")["head"]["sha"]
+        payload = build_payload(review, pr_files(repo, number), head)
+    except Refused as refused:
+        print(f"post-review: refused the review of {repo}#{number}:", file=sys.stderr)
+        for problem in refused.problems:
+            print(f"- {problem}", file=sys.stderr)
+        return 1
+    except RuntimeError as error:
+        print(f"post-review: {error}", file=sys.stderr)
+        return 2
+
+    if dry_run:
+        print(json.dumps(payload, indent=2))
+        return 0
+    try:
+        print(post(repo, number, payload))
+    except RuntimeError as error:
+        print(f"post-review: GitHub refused the review: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

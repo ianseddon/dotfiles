@@ -18,7 +18,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `fish` | Shell config and functions; the Tide prompt's settings (`conf.d/tide.fish`) | ✓ | ✓ |
 | `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ |
 | `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ |
-| `agents` | `~/AGENTS.md`, shared skills, `nexus-skills` | ✓ | ✓ |
+| `agents` | `~/AGENTS.md` and shared skills | ✓ | ✓ |
 | `pi`, `claude` | pi and Claude Code settings | ✓ | ✓ |
 | `herdr`, `worktrunk`, `hunk`, `tuicr` | Workspaces, worktrees, and review | ✓ | ✓ |
 | `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | |
@@ -283,14 +283,6 @@ The generated files are marked and must not be edited by hand. After updating th
 npx skills update
 agent-skills-pi
 stow --no-folding --target="$HOME" pi
-```
-
-### Nexus-only skills
-
-The AWS and Bedrock skills are work material, so they stay out of this public repository and out of every other project. Each machine keeps them in `~/.local/share/nexus-skills/<name>/`, and `nexus-skills` links them into a checkout's `.agents/skills` (pi, codex) and `.claude/skills` (Claude Code), listing the links in `.git/info/exclude` so they never show as changes. It only touches `workforce-monorepo` and `nexus-*` checkouts. worktrunk runs it for every new worktree; for existing checkouts:
-
-```bash
-nexus-skills ~/dev/nexus/*/          # any checkouts; others are skipped
 ```
 
 ### WakaTime

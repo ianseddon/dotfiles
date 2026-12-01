@@ -44,7 +44,7 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 `nix/` provides the development tools as a user profile on `x86_64-linux`. It is not an Arch installer or a NixOS configuration.
 
 - **Arch owns:** the kernel, hardware, networking, the Nix daemon, OpenSSH, Tailscale, the desktop session, and the login shell (`/bin/fish` from pacman, so a login never depends on a Nix generation).
-- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
+- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
 - **Stow owns:** the dotfile symlinks. No Home Manager.
 
 A tool belongs in `dev.nix` when both machines use it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.

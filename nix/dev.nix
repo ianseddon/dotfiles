@@ -122,6 +122,13 @@ with pkgs;
   ruff
   basedpyright
 
+  # Infrastructure as code for the homelab: OpenTofu and its linter, and
+  # SOPS with age for the bootstrap secrets it reads. age-keygen makes keys.
+  opentofu
+  tflint
+  sops
+  age
+
   fish
   # Plugins load from the profile's share/fish (nix/.config/fish/conf.d/nix.fish).
   fishPlugins.tide

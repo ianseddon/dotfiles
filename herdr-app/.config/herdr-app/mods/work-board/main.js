@@ -72,7 +72,7 @@ is_checkout() {
     exit 1
   }
 }
-for dir in "$HOME/src/$owner/$repo" "$HOME/dev/github.com/$owner/$repo" "$HOME/dev/$repo" "$HOME"/dev/*/"$repo" "$HOME/$repo" "$HOME/.worktrees/$repo"/* "$@"; do
+for dir in "$HOME/src/github.com/$owner/$repo" "$HOME/dev/github.com/$owner/$repo" "$HOME/dev/$repo" "$HOME"/dev/*/"$repo" "$HOME/$repo" "$HOME/.worktrees/$repo"/* "$@"; do
   [ -d "$dir" ] && is_checkout "$dir" || continue
   printf 'checkout: %s\\n' "$dir" >&2
   err=$(mktemp)
@@ -655,10 +655,8 @@ function buildBoardModel(snapshot) {
 
 function inferRepoFromFolder(folder) {
   if (!folder) return { full: "local", short: "local" };
-  // Matches ~/src/<owner>/<repo>, ~/.worktrees/<repo>/<branch> (no owner) or
-  // ~/dev/github.com/<owner>/<repo>
-  const srcMatch = folder.match(/\/src\/([^/]+\/[^/]+)/);
-  if (srcMatch) return { full: srcMatch[1], short: srcMatch[1].split("/")[1] };
+  // Matches ~/src/github.com/<owner>/<repo> (ghq) or ~/dev/github.com/<owner>/<repo>,
+  // and ~/.worktrees/<repo>/<branch>, which has no owner.
   const wtMatch = folder.match(/\/\.worktrees\/([^/]+)\//);
   if (wtMatch) return { full: wtMatch[1], short: wtMatch[1] };
   const ghMatch = folder.match(/\/github\.com\/([^/]+\/[^/]+)/);

@@ -109,6 +109,9 @@ with pkgs;
   stow
   # `wt`: git worktrees with setup/teardown hooks (worktrunk.dev).
   worktrunk
+  # `ghq get owner/repo` clones a repository to its one place,
+  # ~/src/<host>/<owner>/<repo> (ghq.root in the git config); `ghq list` lists them.
+  ghq
   ripgrep
   fd
   jq

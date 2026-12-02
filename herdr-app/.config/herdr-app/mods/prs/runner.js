@@ -49,10 +49,11 @@ export async function checkoutFor(repo, machine = runnerMachine()) {
   if (checkouts.has(key)) return checkouts.get(key);
   const home = await homeOf(machine);
   const name = repo.split("/")[1];
-  // Local patch (Ian's dotfiles): every repository has one clone, at
-  // ~/src/<owner>/<repo>. It's looked for first and cloned there when missing,
-  // instead of under ~/.herdr-prs/repos, so no second clone appears.
-  const primary = `${home}/src/${repo}`;
+  // Local patch (Ian's dotfiles): every repository has one clone, where ghq
+  // puts it: ~/src/github.com/<owner>/<repo>. It's looked for first and cloned
+  // there when missing, instead of under ~/.herdr-prs/repos, so no second
+  // clone appears.
+  const primary = `${home}/src/github.com/${repo}`;
   const candidates = [
     ...new Set([
       primary,

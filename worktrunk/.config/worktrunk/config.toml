@@ -3,9 +3,10 @@
 # this file is linked: worktrunk writes approvals.toml beside it, and approved
 # commands are per-machine state, not dotfiles.
 
-# Checkouts live in ~/src/<owner>/<repo>, one clone per repository; worktrees in
-# ~/.worktrees/<repo>/<branch>, so the checkouts stay clean. The path leaves out
-# the owner: two owners' repositories with one name would share a folder.
+# Each repository has one clone, where ghq puts it: ~/src/<host>/<owner>/<repo>.
+# Worktrees go to ~/.worktrees/<repo>/<branch>, outside ~/src, so `ghq list`
+# shows only the clones. The path leaves out the owner: two owners'
+# repositories with one name would share a folder.
 worktree-path = "~/.worktrees/{{ repo }}/{{ branch | sanitize }}"
 
 # Personal agent-browser proxy config for this repo only, from firstmate where

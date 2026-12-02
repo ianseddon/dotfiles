@@ -35,6 +35,10 @@
 [credential "https://gist.github.com"]
 	helper = 
 	helper = !"$HOME/.nix-profile/bin/gh" auth git-credential
+# ghq clones every repository to ~/src/<host>/<owner>/<repo>, its one clone;
+# worktrees go to ~/.worktrees (worktrunk's worktree-path).
+[ghq]
+	root = ~/src
 [url "https://github.com/"]
 	insteadOf = git@github.com:
 	insteadOf = ssh://git@github.com/

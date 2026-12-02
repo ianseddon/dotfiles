@@ -81,10 +81,11 @@ keybindings:
 
 # Where checkouts live (gh-dash's {{.RepoPath}}); worktrees are worktrunk's
 # business (worktrunk/.config/worktrunk/config.toml). Every repository has one
-# clone, at ~/src/<owner>/<repo>; exact entries win over the template.
+# clone, where ghq puts it (~/src/<host>/<owner>/<repo>); exact entries win over
+# the template.
 repoPaths:
   ianseddon/dotfiles: ~/dotfiles
-  ":owner/:repo": ~/src/:owner/:repo
+  ":owner/:repo": ~/src/github.com/:owner/:repo
 
 # The terminal's 16 ANSI colours (indices), so gh-dash follows the theme on every
 # machine: 0 is the theme's darker background, 7 its text, 8 its muted grey and

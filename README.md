@@ -285,9 +285,9 @@ pi, Claude Code, and codex all run from the Nix profile; their self-updaters don
 - **Claude Code:** `claude/.claude/settings.json`, including the plugin marketplaces it installs from. It talks to CLIProxyAPI (`ANTHROPIC_BASE_URL`), and its `apiKeyHelper` fetches the key from Infisical (see [Secrets](#secrets)). Auto memory is off (`autoMemoryEnabled: false`), so durable notes belong in this repository or a project's `AGENTS.md`, not in `~/.claude/projects/*/memory`.
 - **codex:** its `config.toml` is machine state (project trust, hook hashes), so it isn't tracked; add its plugins with `codex plugin add`.
 
-### Worktrees
+### Checkouts and worktrees
 
-Every checkout besides a repository's main one is a worktrunk worktree, at the `worktree-path` in `worktrunk/.config/worktrunk/config.toml`, so each one gets the repository's hooks. `~/AGENTS.md` tells agents to use `wt` for every checkout, other people's PRs included (`wt switch pr:<N>`). The tools that create worktrees themselves go through it too:
+Each repository has one clone, at `~/src/<owner>/<repo>`; gh-dash, the PR panel and the work board look for it there, and clone it there when it's missing. Every other checkout is a worktrunk worktree, at `~/.worktrees/<repo>/<branch>` (the `worktree-path` in `worktrunk/.config/worktrunk/config.toml`), so each one gets the repository's hooks. firstmate keeps its own clones under its home; its worktrees follow the same `worktree-path`. `~/AGENTS.md` tells agents to use `wt` for every checkout, other people's PRs included (`wt switch pr:<N>`). The tools that create worktrees themselves go through it too:
 
 - **Claude Code:** worktrunk's plugin (declared in its settings; on a new machine, `claude plugin install worktrunk@worktrunk`) routes its `WorktreeCreate` and `WorktreeRemove` hooks through `wt`.
 - **pi-subagents:** `pi/.pi/agent/extensions/subagent/config.json` sets `worktreeProvider` to `worktrunk`, so managed worktrees fail rather than fall back to plain Git.

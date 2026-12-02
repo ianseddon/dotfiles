@@ -49,14 +49,19 @@ export async function checkoutFor(repo, machine = runnerMachine()) {
   if (checkouts.has(key)) return checkouts.get(key);
   const home = await homeOf(machine);
   const name = repo.split("/")[1];
+  // Local patch (Ian's dotfiles): every repository has one clone, at
+  // ~/src/<owner>/<repo>. It's looked for first and cloned there when missing,
+  // instead of under ~/.herdr-prs/repos, so no second clone appears.
+  const primary = `${home}/src/${repo}`;
   const candidates = [
     ...new Set([
+      primary,
       ...spaces().filter((space) => (space.machine ?? null) === machine && space.folder).map((space) => space.folder),
       ...CHECKOUT_PARENTS.map((parent) => (parent ? `${home}/${parent}/${name}` : `${home}/${name}`)),
     ]),
   ];
   const result = await runOn(machine, FIND_CHECKOUT, [repo, ...candidates]);
-  const found = result.code === 0 && result.stdout.trim() ? result.stdout.trim().split("\n")[0] : `${home}/.herdr-prs/repos/${repo}`;
+  const found = result.code === 0 && result.stdout.trim() ? result.stdout.trim().split("\n")[0] : primary;
   checkouts.set(key, found);
   return found;
 }
@@ -143,8 +148,8 @@ export async function launchClaudeInCheckout(pr, claudeArgs, tabName) {
 export async function launchClaudeOnPr(pr, claudeArgs, tabName) {
   const machine = runnerMachine();
   const home = await homeOf(machine);
-  // worktrunk's worktree-path is ~/dev/wt/<owner>/<repo>/<branch>.
-  const treePrefix = `${home}/dev/wt/${pr.repo}/`;
+  // worktrunk's worktree-path is ~/.worktrees/<repo>/<branch>.
+  const treePrefix = `${home}/.worktrees/${pr.repo.split("/")[1]}/`;
   const checkout = await checkoutFor(pr.repo, machine);
   const argv = ["bash", "-lc", `${PATH_PRELUDE} ${PR_WORKTREE_SCRIPT}`, "prs", checkout, pr.repo, String(pr.number), ...claudeArgs];
   await launchTab(tabName, argv, machine, { checkout, treePrefix });

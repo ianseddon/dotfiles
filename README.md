@@ -291,6 +291,7 @@ Every checkout besides a repository's main one is a worktrunk worktree, at the `
 
 - **Claude Code:** worktrunk's plugin (declared in its settings; on a new machine, `claude plugin install worktrunk@worktrunk`) routes its `WorktreeCreate` and `WorktreeRemove` hooks through `wt`.
 - **pi-subagents:** `pi/.pi/agent/extensions/subagent/config.json` sets `worktreeProvider` to `worktrunk`, so managed worktrees fail rather than fall back to plain Git.
+- **pi:** pi has no worktree hooks, so it runs `wt` directly. worktrunk's pi extension marks each worktree pi is working (🤖) or waiting (💬) in, for `wt list`. `nix/dev.nix` generates it with the installed worktrunk, so it moves with the package, and the `pi` package links it into `~/.pi/agent/extensions`.
 - **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
 - **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
 

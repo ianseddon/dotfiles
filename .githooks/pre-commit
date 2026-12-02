@@ -19,7 +19,9 @@ if [ "$gitleaks_ok" -ne 0 ]; then
   exit 1
 fi
 
-files=$(git diff --cached --name-only --diff-filter=ACMR)
+# Symbolic links have nothing to format, and treefmt refuses one that points
+# out of the repository (such as a link into the Nix profile).
+files=$(git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r f; do [ -L "$f" ] || printf '%s\n' "$f"; done)
 [ -n "$files" ] || exit 0
 
 # Nix + shell formatting and linting (nixfmt, deadnix, statix, shfmt, shellcheck).

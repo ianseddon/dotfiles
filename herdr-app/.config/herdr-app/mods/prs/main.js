@@ -166,6 +166,16 @@ function setBusy(key, on) {
   setShared("prs.busy", busy);
 }
 
+// Local patch (Ian's dotfiles): a mark is left behind when its action never
+// finishes (a reload strands it), and its PR then spins for good. The leader
+// drops marks older than this at start.
+const BUSY_STALE_MS = 10 * 60000;
+function dropStaleBusy() {
+  const busy = shared("prs.busy") ?? {};
+  const fresh = Object.fromEntries(Object.entries(busy).filter(([, at]) => Date.now() - at < BUSY_STALE_MS));
+  if (Object.keys(fresh).length !== Object.keys(busy).length) setShared("prs.busy", fresh);
+}
+
 const isBusy = (pr) => Object.keys(shared("prs.busy") ?? {}).some((key) => key.startsWith(`${prKey(pr.repo, pr.number)}:`));
 
 async function act(pr, what, title, work, { refresh = true } = {}) {
@@ -348,6 +358,7 @@ export default class Prs extends View {
     this.seenRefreshAll = shared("prs.refreshAll") ?? null;
     this.publishedStatus = null;
     if (this.leader) {
+      dropStaleBusy();
       this.loadMine(cx);
       this.loadReviews(cx);
       this.loadServices(cx);

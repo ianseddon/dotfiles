@@ -47,7 +47,11 @@ export function reusedSessionPrompt(pr, prompt) {
 ${prompt}`;
 }
 
-export async function startFixSession(pr, prompt, label = "fix", { bareSpaces = true } = {}) {
+// Local patch (Ian's dotfiles): only a pi already on the PR gets the prompt
+// pasted instead. A bare space on the PR's branch (every worktrunk checkout has
+// one) no longer stops the launch: dispatchPrFix and launchClaudeOnPr put the
+// agent in that space.
+export async function startFixSession(pr, prompt, label = "fix", { bareSpaces = false } = {}) {
   const tabName = `${label} ${prRef(pr)}`;
   return launchOnce(tabName, async () => {
     const shown = await showPrWork(pr, { bareSpaces });

@@ -93,15 +93,20 @@ export function openClaude(pr, context = {}) {
   const name = `PR ${prRef(pr)}`;
   const showOpen = () => showIfOpen(...prTabNames(pr));
   return launchOnce(`claude ${prRef(pr)}`, async () => {
-    if (await showPrWork(pr)) return;
+    // Local patch (Ian's dotfiles): only a pi already on the PR is shown instead.
+    // Upstream also stopped at a bare space on the PR's branch, but worktrunk gives
+    // every checked-out PR one, so pi never started. pi now opens in that space,
+    // at its worktree's root, else in any space in the repo.
+    if (await showPrWork(pr, { bareSpaces: false })) return;
     // Someone else's PR may carry its own .pi files: never trust them (--no-approve).
     const claudeArgs = ["--name", name, ...(pr.mine ? [] : ["--no-approve"]), "--append-system-prompt", systemPrompt(pr, context)];
     try {
-      const space = await repoSpace(pr);
+      const onBranch = await branchSpaces(pr);
+      const space = onBranch.find((candidate) => candidate.active) ?? onBranch[0] ?? (await repoSpace(pr));
       if (space) {
         const [claude, folder] = await Promise.all([claudeArgv(space.machine), rootOf(space)]);
         if (showOpen()) return;
-        run("tab.new", { name, space: space.id, folder, argv: [...claude, ...claudeArgs] });
+        run("tab.new", { name, space: space.id, folder, argv: [...claude, ...claudeArgs], focus: true });
         return;
       }
       await loadConfig();

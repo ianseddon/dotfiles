@@ -83,7 +83,10 @@ export async function openUrl(url) {
 export async function copyText(text, what = "Copied") {
   const result = mac()
     ? await exec("osascript", ["-e", `set the clipboard to ${JSON.stringify(text)}`])
-    : await exec("sh", ["-c", 'printf %s "$1" | wl-copy', "sh", text]);
+    // wl-copy forks a process that keeps serving the clipboard. Left on exec's
+    // pipes, it holds them open until something else is copied, and the copy
+    // never returns.
+    : await exec("sh", ["-c", 'printf %s "$1" | wl-copy >/dev/null 2>&1', "sh", text]);
   return { ok: result.code === 0, message: result.code === 0 ? what : result.stderr.trim() };
 }
 

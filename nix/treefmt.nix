@@ -34,8 +34,6 @@ in
     global.excludes = [
       "*.lock"
       "agents/.agents/skills/**"
-      # A link into the Nix profile (nix/dev.nix builds the file).
-      "pi/.pi/agent/extensions/worktrunk.ts"
     ];
   };
 }

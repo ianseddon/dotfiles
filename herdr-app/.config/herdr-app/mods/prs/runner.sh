@@ -38,6 +38,11 @@ finish() {
   exit 0
 }
 
+# hc reads templates on the machine it runs on. Without this one, `hc run
+# pr-review` would try to start a program called pr-review.
+hc templates 2>/dev/null | jq -e 'any(.templates[]; .name == "pr-review")' >/dev/null ||
+  finish failed "No pr-review template on $(hostname): pull the dotfiles there and stow the herdr-core package."
+
 [ -e "$checkout/.git" ] || gh repo clone "$repo" "$checkout" -- --filter=blob:none >"$dir/clone.log" 2>&1 || finish failed "Couldn't clone $repo on the devbox."
 tree="$HOME/.herdr/worktrees/prs/review-${repo//\//-}-$number-$(basename "$dir")"
 git -C "$checkout" fetch -q origin "+pull/$number/head:$head_ref" >"$dir/fetch.log" 2>&1 || {

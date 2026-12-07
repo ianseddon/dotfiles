@@ -173,6 +173,7 @@ with pkgs;
   infisical
   # Other agents. Their self-updaters are off; they move with nixpkgs like
   # everything else.
+  antigravity-cli
   claude-code
   codex
 

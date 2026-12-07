@@ -27,6 +27,7 @@
       unfree = [
         "acli"
         "acli-unwrapped"
+        "antigravity-cli"
         "claude-code"
       ];
       pkgs = import nixpkgs {

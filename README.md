@@ -22,7 +22,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `pi`, `claude` | pi and Claude Code settings | ✓ | ✓ |
 | `worktrunk`, `hunk`, `tuicr` | Worktrees and review | ✓ | ✓ |
 | `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | |
-| `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches) | ✓ | ✓ |
+| `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches, and the PR panel's `pr-review` and `pr-conflicts`) | ✓ | ✓ |
 | `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | ✓ |
 | `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | |
 | `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | |
@@ -44,7 +44,7 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 `nix/` provides the development tools as a user profile on `x86_64-linux`. It is not an Arch installer or a NixOS configuration.
 
 - **Arch owns:** the kernel, hardware, networking, the Nix daemon, OpenSSH, Tailscale, the desktop session, and the login shell (`/bin/fish` from pacman, so a login never depends on a Nix generation).
-- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
+- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex, Antigravity CLI), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
 - **Stow owns:** the dotfile symlinks. No Home Manager.
 
 A tool belongs in `dev.nix` when both machines use it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
@@ -87,7 +87,7 @@ systemctl --user enable --now docker.service herdr.service
 
 Keep the checkout at `~/dotfiles`: the symlinks and the profile refer to it. Stow refuses to overwrite existing files; move each aside and compare it with the repo's version rather than forcing it.
 
-Then sign in: `gh auth login`, `claude`, `codex login`, and pi's `/login` per provider. Nothing in this repository holds a credential (see [Secrets](#secrets)).
+Then sign in: `gh auth login`, `claude`, `codex login`, `agy`, and pi's `/login` per provider. Nothing in this repository holds a credential (see [Secrets](#secrets)).
 
 ### Update and roll back
 
@@ -277,7 +277,7 @@ himalaya account check
 
 ## Agents
 
-pi, Claude Code, and codex all run from the Nix profile; their self-updaters don't apply.
+pi, Claude Code, codex, and Antigravity CLI (`agy`) all run from the Nix profile; their self-updaters don't apply.
 
 - **Instructions:** `~/AGENTS.md` (from `agents/AGENTS.md`).
 - **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the installed set. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from.
@@ -345,7 +345,7 @@ Herdr has two parts. The desktop app, `herdr-app`, draws spaces, tabs and panes.
 - `branch-pr` (in `herdr-app`) is the PR panel from [munza/herdr-mods](https://github.com/munza/herdr-mods/tree/main/branch-pr), vendored with a patch so its checkouts go through worktrunk (its `UPSTREAM.md` lists the patches and how to update). The board's "PR details" opens it in a drawer beside the columns, and the workspace's PRs button opens it beside Files and Changes. It calls `gh` through a small Go helper, built once per desktop: `go -C ~/.config/herdr-app/mods/branch-pr/helper build -o ../bin/herdr-pr .`
 - `prs` (in `herdr-app`) is the trial PR panel from [PostHog/herdr](https://github.com/PostHog/herdr/tree/main/pull-requests), vendored with its `Pull-Requests` layout and patched to run pi, worktrunk, and the `pr-fix` and `pr-review` templates (its `UPSTREAM.md` lists the patches). See [docs/pr-review.md](docs/pr-review.md).
 - Herdr hot-reloads only the mod folders it saw when it started, so restart the app after linking a new mod.
-- `herdr-core` holds templates for `hc run`. The work board dispatches `pr-fix` to fix a PR and `pr-modernize` to bring an old one up to date (with the `modernize` skill). The PR panel's agent reviews run `pr-review`. hc reads a template on the machine the agent runs on, so both machines stow the package.
+- `herdr-core` holds templates for `hc run`. The work board dispatches `pr-fix` to fix a PR and `pr-modernize` to bring an old one up to date (with the `modernize` skill). The PR panel's agent reviews run `pr-review`, and its conflict workflow runs `pr-conflicts` on Sonnet. hc reads a template on the machine the agent runs on, so both machines stow the package.
 
 The herdr TUI is retired. The M75q keeps it only for firstmate, whose homes still use its herdr backend: the `herdr` package (config and plugins), `herdr` in `nix/hosts/m75q.nix`, and `herdr.service`. Remove them once firstmate's homes move to the hc backend (`config/backend` holds `hc`).
 
@@ -409,7 +409,7 @@ systemctl --user enable --now proton-pass-agent.service
 
 Use `enable`, never `reenable`, for this unit: it is a link into the dotfiles, and `disable` deletes that link. Re-stow if it goes missing.
 
-OAuth logins stay with each tool on each machine (pi's `/login`, `claude`, `codex login`), because the tools refresh and rewrite those tokens themselves. The AWS CLI's configuration stays out too, since `~/.aws/config` names account IDs and SSO URLs: copy it between machines (mode 0600) and sign in on the headless host with a device code:
+OAuth logins stay with each tool on each machine (pi's `/login`, `claude`, `codex login`, `agy`), because the tools refresh and rewrite those tokens themselves. The AWS CLI's configuration stays out too, since `~/.aws/config` names account IDs and SSO URLs: copy it between machines (mode 0600) and sign in on the headless host with a device code:
 
 ```bash
 aws sso login --use-device-code --sso-session <name>

@@ -15,6 +15,14 @@
   "defaultTools": [
     "+codemode"
   ],
+  "skills": [
+    "~/.agents/pstack/upstream/skills"
+  ],
+  "subagents": {
+    "agentScanDirs": [
+      "~/.agents/pstack/upstream/agents"
+    ]
+  },
   "warnings": {
     "anthropicExtraUsage": false
   },

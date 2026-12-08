@@ -174,7 +174,7 @@ Read the whole diff and pick the through line before returning anything. Return 
 
 ### The pr-review template
 
-The `pr-review` hc template (`~/.config/herdr-core/templates/pr-review.md`) runs `/review` on a PR, adds this skill's lens, and drafts every finding's comment with this skill. The PR panel's agent reviews run it. Follow the template's output format there.
+The `pr-review` hc template (`~/.config/herdr-core/templates/pr-review.md`) runs a five-axis review on a PR, adds this skill's lens, and drafts every finding's comment with this skill. The PR panel's agent reviews run it. Follow the template's output format there.
 
 ## Posting a review
 

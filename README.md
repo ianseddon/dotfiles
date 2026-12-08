@@ -295,20 +295,18 @@ Each repository has one clone, where [ghq](https://github.com/x-motemen/ghq) put
 - **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
 - **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
 
-### agent-skills commands in pi
+### pstack in pi
 
-`npx skills add addyosmani/agent-skills` installs only the skills. In Claude Code, the agent-skills plugin also provides one command per lifecycle phase (`/spec`, `/plan`, `/build`, `/test`, `/review`, `/code-simplify`, `/ship`, `/webperf`, `/constraints`), the reviewer personas that `/ship` and `/webperf` run, and the shared `references/` the skills link to. `agent-skills-pi` gives pi the same set. It fetches upstream at the commit in `agents/.agents/.skill-lock.json` and generates:
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) is a Cursor plugin of engineering workflow skills. Start a task with `/skill:poteto-mode`. Every pstack skill except `setup-pstack` runs only when invoked, so pi does not pick them on its own. pstack's skills use Cursor's tool, model and path names. Upstream generates a Claude Code copy whose skills point at an adapter that maps those names. `pstack-pi` takes that copy at the commit in `agents/.agents/pstack/commit` and generates `agents/.agents/pstack/upstream/`:
 
-- the commands as prompt templates in `pi/.pi/agent/prompts/`, with short notes that map Claude Code terms to pi;
-- the personas as [pi-subagents](https://github.com/nicobailon/pi-subagents) agents in `pi/.pi/agent/agents/`, so `/ship` runs them in parallel as Claude Code does;
-- the references in `agents/.agents/references/`, which is where the skills' `../../references/` links point.
+- the skills, pointing at the pi adapter instead, which pi loads through `skills` in `settings.json`;
+- the `poteto-agent` and `comment-sicko` agents as [pi-subagents](https://github.com/nicobailon/pi-subagents) agents, loaded through `subagents.agentScanDirs`;
+- the guide and readme that the skills link to.
 
-The generated files are marked and must not be edited by hand. After updating the skills, regenerate and link any new files:
+The skills' test suites are left out. Two files beside `upstream/` are written by hand: `pi.md`, the adapter, and `models.md`, the model for each pstack role. pi has no Gemini model, so GPT 6.2 Sol takes pstack's Gemini seat on its review panels. `pstack-pi` fails when upstream's adapter maps a Cursor name that `pi.md` has no row for. To update:
 
 ```bash
-npx skills update
-agent-skills-pi
-stow --no-folding --target="$HOME" pi
+pstack-pi --update
 ```
 
 ### WakaTime

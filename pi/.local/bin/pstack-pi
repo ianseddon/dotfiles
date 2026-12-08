@@ -1,0 +1,143 @@
+#!/bin/sh
+# Install pstack (https://github.com/cursor/plugins/tree/main/pstack) for pi.
+#
+#   pstack-pi            regenerate at the pinned commit
+#   pstack-pi --update   pin the newest commit on main, then regenerate
+#
+# pstack is a Cursor plugin. Upstream generates a Claude Code copy of it,
+# harness/pstack/claude-code, in which every skill that uses Cursor names
+# starts with a line pointing at an adapter that maps those names to Claude
+# Code. This takes that copy at the commit in agents/.agents/pstack/commit and
+# writes agents/.agents/pstack/upstream/ from it:
+#
+#   skills/   the skills, with the adapter line pointing at pi.md instead
+#   agents/   poteto-agent and comment-sicko as pi-subagents agents
+#   docs/, README.md, LICENSE   the guide and readme the skills link to
+#
+# The adapter, agents/.agents/pstack/pi.md, and the per-role models,
+# agents/.agents/pstack/models.md, are written by hand and left alone. The
+# run fails when upstream's Claude Code adapter maps a Cursor name that pi.md
+# has no row for, so a new upstream term cannot slip through unmapped.
+#
+# pi finds the skills through `skills` and the agents through
+# `subagents.agentScanDirs` in pi/.pi/agent/settings.json, and ~/.agents is a
+# link to the dotfiles, so nothing needs restowing.
+set -eu
+
+repo=https://github.com/cursor/plugins
+tree=harness/pstack/claude-code
+claude_line='In Claude Code, read [the Claude Code adapter](../../docs/harness/claude-code.md) once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code.'
+# The backticks are Markdown, not command substitution.
+# shellcheck disable=SC2016
+pi_line='In pi, read the pi adapter, `~/.agents/pstack/pi.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to pi.'
+# shellcheck disable=SC2016
+agent_line='In pi, read the pi adapter, `~/.agents/pstack/pi.md`, before any other work. It maps the Cursor names in pstack to pi.'
+
+dotfiles=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
+pstack="$dotfiles/agents/.agents/pstack"
+pin="$pstack/commit"
+
+case "${1-}" in
+"") commit=$(cat "$pin") ;;
+--update) commit=$(git ls-remote "$repo" refs/heads/main | cut -f1) ;;
+*)
+  echo "usage: pstack-pi [--update]" >&2
+  exit 2
+  ;;
+esac
+short=$(printf %.7s "$commit")
+
+src=$(mktemp -d)
+trap 'rm -rf "$src"' EXIT
+git -C "$src" init -q
+git -C "$src" sparse-checkout set --no-cone "/$tree/"
+git -C "$src" fetch -q --depth 1 --filter=blob:none "$repo" "$commit"
+git -C "$src" checkout -q FETCH_HEAD
+up="$src/$tree"
+# Built here and moved into place at the end, so a failed run changes nothing.
+out="$src/upstream"
+
+# Every Cursor name that upstream maps for Claude Code needs a pi row too.
+keys=$(awk -F' [|] ' '/^[|] / && !/^[|] (Cursor|---) [|]/ { sub(/^[|] /, "", $1); print $1 }' \
+  "$up/docs/harness/claude-code.md")
+missing=$(printf '%s\n' "$keys" | while IFS= read -r key; do
+  grep -qF "| $key |" "$pstack/pi.md" || printf '  %s\n' "$key"
+done)
+if [ -n "$missing" ]; then
+  printf 'pstack-pi: pi.md has no row for these Cursor names in the Claude Code adapter:\n%s\n' "$missing" >&2
+  exit 1
+fi
+
+mkdir -p "$out/agents"
+cp -R "$up/skills" "$up/docs" "$up/README.md" "$up/LICENSE" "$up/plugin.json" "$out/"
+
+# The skills' own test suites are most of pstack's files and none of what
+# runs, so they stay upstream.
+find "$out/skills" -type d -name test -path '*/scripts/*' -prune -exec rm -rf {} +
+find "$out/skills" -type f \( -name '*.test.ts' -o -name '*.test-helper.ts' \) -delete
+
+# Point each adapter line at pi.md.
+grep -rlF -- "$claude_line" "$out/skills" | while IFS= read -r md; do
+  awk -v from="$claude_line" -v to="$pi_line" '$0 == from { $0 = to } { print }' "$md" >"$md.tmp"
+  mv "$md.tmp" "$md"
+done
+if grep -rqF "In Claude Code, read" "$out/skills"; then
+  echo "pstack-pi: upstream changed the adapter line; update claude_line" >&2
+  exit 1
+fi
+
+# Cursor model slug -> pi model and thinking level, e.g.
+# claude-opus-5-5-xhigh-fast -> cpa/claude-opus-5-5 xhigh.
+pi_model() {
+  slug=${1%-fast}
+  case "$slug" in
+  claude-*-low | claude-*-medium | claude-*-high | claude-*-xhigh)
+    echo "cpa/${slug%-*} ${slug##*-}"
+    ;;
+  *)
+    echo "pstack-pi: no pi model for the Cursor slug $1; map it in pi_model" >&2
+    exit 1
+    ;;
+  esac
+}
+
+# Agents: Cursor frontmatter -> pi-subagents frontmatter. Like a Cursor
+# subagent, each sees the instructions files and skills, and keeps pi's base
+# prompt. An unknown field stops the run, so a new one gets mapped here.
+for agent in "$up"/agents/*.md; do
+  name=$(basename "$agent")
+  frontmatter=$(awk '/^---$/ { n++; next } n == 1' "$agent")
+  {
+    echo "---"
+    printf '%s\n' "$frontmatter" | while IFS= read -r line; do
+      case "$line" in
+      name:* | description:*) printf '%s\n' "$line" ;;
+      "is_background: true") echo "async: true" ;;
+      model:*)
+        mapped=$(pi_model "$(printf '%s' "${line#model:}" | tr -d ' ')")
+        echo "model: ${mapped% *}"
+        echo "thinking: ${mapped#* }"
+        ;;
+      *)
+        echo "pstack-pi: $name has a frontmatter field with no pi mapping: $line" >&2
+        exit 1
+        ;;
+      esac
+    done
+    echo "systemPromptMode: append"
+    echo "inheritProjectContext: true"
+    echo "inheritGlobalContext: true"
+    echo "inheritSkills: true"
+    echo "# Generated by pstack-pi from $repo/blob/$commit/$tree/agents/$name"
+    echo "---"
+    awk -v line="$agent_line" '/^---$/ && n < 2 { n++; next } n < 2 { next }
+      !done && /^# / { print; print ""; print line; done = 1; next } { print }' "$agent"
+  } >"$out/agents/$name"
+done
+
+skills=$(find "$out/skills" -name SKILL.md | wc -l)
+wrapped=$(grep -rlF -- "$pi_line" "$out/skills" | wc -l)
+rm -rf "$pstack/upstream"
+mv "$out" "$pstack/upstream"
+printf '%s\n' "$commit" >"$pin"
+echo "pstack-pi: $skills skills from $short, $wrapped with the pi adapter line, in $pstack/upstream"

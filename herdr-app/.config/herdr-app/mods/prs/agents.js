@@ -7,7 +7,7 @@ import { postFindingsReview } from "./actions.js";
 
 // Local patch (Ian's dotfiles): an agent review is the `pr-review` hc template
 // (herdr-core/.config/herdr-core/templates/pr-review.md in the dotfiles), which
-// runs /review on the PR, adds the ian-reviewer skill's lens and drafts every
+// reviews the PR on five axes, adds the ian-reviewer skill's lens and drafts every
 // finding's comment in Ian's voice. runner.sh prepares its inputs and waits for
 // it; the template writes findings.jsonl and body.md (the review body).
 
@@ -93,7 +93,7 @@ function parseFindings(text, run) {
       const value = JSON.parse(trimmed);
       if (!value.title && !value.body) continue;
       // The template's `sources` (review, ian) show where the lens badge was,
-      // and its /review `category` where the severity was.
+      // and its review `category` where the severity was.
       out.push({
         id: `${run.id}-${out.length + 1}`,
         runId: run.id,

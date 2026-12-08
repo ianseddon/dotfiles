@@ -5,7 +5,7 @@ let
   shellScripts = [
     ".githooks/*"
     "theme/.config/theme/hooks/*"
-    "pi/.local/bin/agent-skills-pi"
+    "pi/.local/bin/pstack-pi"
     "borgmatic/.local/bin/backup-system"
     "gh-dash/.config/gh-dash/bin/*"
     "herdr/.local/share/herdr-plugins/*/bin/*"
@@ -34,6 +34,7 @@ in
     global.excludes = [
       "*.lock"
       "agents/.agents/skills/**"
+      "agents/.agents/pstack/upstream/**"
     ];
   };
 }

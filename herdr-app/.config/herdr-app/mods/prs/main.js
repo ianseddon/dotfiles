@@ -208,7 +208,7 @@ export const NAMED = {
   }),
   agentReview: (pr) => act(pr, "review", `Agent review of #${pr.number}`, async () => {
     await startReview(pr);
-    return { ok: true, message: `Started the pr-review template on ${agentsWhere()}: /review, then Ian's lens and comments.` };
+    return { ok: true, message: `Started the pr-review template on ${agentsWhere()}: a five-axis review, then Ian's lens and comments.` };
   }),
   reviewInClaude: (pr) => act(pr, "claude-review", `Review #${pr.number}`, async () => {
     const prompt = reviewPromptForOthers(pr);

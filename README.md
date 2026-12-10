@@ -19,7 +19,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ |
 | `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ |
 | `agents` | `~/AGENTS.md` and shared skills | ✓ | ✓ |
-| `pi`, `claude` | pi and Claude Code settings | ✓ | ✓ |
+| `pi`, `claude`, `antigravity` | pi, Claude Code and Antigravity CLI settings | ✓ | ✓ |
 | `worktrunk`, `hunk`, `tuicr` | Worktrees and review | ✓ | ✓ |
 | `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | |
 | `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches, and the PR panel's `pr-review` and `pr-conflicts`) | ✓ | ✓ |
@@ -71,8 +71,8 @@ export PATH="$HOME/.nix-profile/bin:$PATH"
 git config filter.pi-settings.clean "jq --indent 2 'del(.deviceId, .lastChangelogVersion, .extensionChangelogVersions)'"
 git config filter.pi-settings.smudge cat
 
-mkdir -p ~/.config/{worktrunk,herdr-core,hunk,pi} ~/.pi/agent ~/.claude
-stow --no-folding --target="$HOME" nix fish atuin direnv git gh-dash lazygit bat fd nvim pi claude herdr-core worktrunk hunk
+mkdir -p ~/.config/{worktrunk,herdr-core,hunk,pi} ~/.pi/agent ~/.claude ~/.gemini/{antigravity-cli,config}
+stow --no-folding --target="$HOME" nix fish atuin direnv git gh-dash lazygit bat fd nvim pi claude antigravity herdr-core worktrunk hunk
 stow --target="$HOME" agents gh tuicr
 fnm install 24 && fnm default 24
 ```
@@ -283,6 +283,7 @@ pi, Claude Code, codex, and Antigravity CLI (`agy`) all run from the Nix profile
 - **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the installed set. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from.
 - **pi:** `pi/.pi/agent/settings.json` holds the shared settings and packages (`pi update --extensions` installs them). `pi-web-access` reads `web-search.json` from `~/.config/pi` when `XDG_CONFIG_HOME` is set and from `~/.pi/agent` when it isn't, so the file is linked into both. It routes `web_search` through Kagi (v1 API, funded balance), then keyless Exa, and reads `$KAGI_API_KEY` from the environment. The default provider is `cpa`, the self-hosted [CLIProxyAPI](https://cliproxyapi.ians.cloud) (`@hank-warren/pi-cliproxyapi-provider`, configured in `pi-cliproxyapi-provider/config.json`); `extensions/cliproxyapi-kimi.ts` adapts Kimi's message roles to it. Project-local `.pi` files are trusted without asking (`defaultProjectTrust: "always"`), so new worktrees don't stop firstmate workers at a trust prompt; install telemetry is off; and `pi update` refuses to self-update, pointing at the pinned tag in `flake.nix` instead. `@nicknisi/pi-session-name` names each session from its first prompt (`configs/session-name.json`), `keybindings.json` adds alt+m for the model picker because Herdr's pane navigation takes ctrl+l, and on the M75q `PI_CLIPBOARD_OSC52` sends pi's copies to the desktop's clipboard through Herdr.
 - **Claude Code:** `claude/.claude/settings.json`, including the plugin marketplaces it installs from. It talks to CLIProxyAPI (`ANTHROPIC_BASE_URL`), and its `apiKeyHelper` fetches the key from Infisical (see [Secrets](#secrets)). Auto memory is off (`autoMemoryEnabled: false`), so durable notes belong in this repository or a project's `AGENTS.md`, not in `~/.claude/projects/*/memory`.
+- **Antigravity CLI:** `keybindings.json` and `~/.gemini/config/skills.json` are tracked. `settings.json` is not, because agy rewrites it at startup. agy reads personal instructions from `~/.gemini/AGENTS.md`, not `~/AGENTS.md`, so the package links one to the other. `skills.json` loads pstack (see [pstack in pi and Antigravity](#pstack-in-pi-and-antigravity)); agy finds the skills in `~/.agents/skills` on its own. `keybindings.json` moves the subagent approval keys off Herdr's pane and space navigation: alt+y approves the pending action (default ctrl+k) and alt+n jumps to the next subagent waiting for approval (default alt+j).
 - **codex:** its `config.toml` is machine state (project trust, hook hashes), so it isn't tracked; add its plugins with `codex plugin add`.
 
 ### Checkouts and worktrees
@@ -295,15 +296,19 @@ Each repository has one clone, where [ghq](https://github.com/x-motemen/ghq) put
 - **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
 - **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
 
-### pstack in pi
+### pstack in pi and Antigravity
 
-[pstack](https://github.com/cursor/plugins/tree/main/pstack) is a Cursor plugin of engineering workflow skills. Start a task with `/skill:poteto-mode`. Every pstack skill except `setup-pstack` runs only when invoked, so pi does not pick them on its own. pstack's skills use Cursor's tool, model and path names. Upstream generates a Claude Code copy whose skills point at an adapter that maps those names. `pstack-pi` takes that copy at the commit in `agents/.agents/pstack/commit` and generates `agents/.agents/pstack/upstream/`:
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) is a Cursor plugin of engineering workflow skills. Start a task with `/skill:poteto-mode` in pi or `/poteto-mode` in agy. Every pstack skill except `setup-pstack` runs only when invoked, so neither agent picks them on its own. pstack's skills use Cursor's tool, model and path names. Upstream generates a Claude Code copy whose skills point at an adapter that maps those names. `pstack-pi` takes that copy at the commit in `agents/.agents/pstack/commit` and generates `agents/.agents/pstack/upstream/`:
 
-- the skills, pointing at the pi adapter instead, which pi loads through `skills` in `settings.json`;
+- the skills, pointing at the pi and Antigravity adapters instead. pi loads them through `skills` in `settings.json`, and agy through `antigravity/.gemini/config/skills.json`;
 - the `poteto-agent` and `comment-sicko` agents as [pi-subagents](https://github.com/nicobailon/pi-subagents) agents, loaded through `subagents.agentScanDirs`;
 - the guide and readme that the skills link to.
 
-The skills' test suites are left out. Two files beside `upstream/` are written by hand: `pi.md`, the adapter, and `models.md`, the model for each pstack role. pi has no Gemini model, so GPT 6.2 Sol takes pstack's Gemini seat on its review panels. `pstack-pi` fails when upstream's adapter maps a Cursor name that `pi.md` has no row for. To update:
+The skills' test suites are left out. Three files beside `upstream/` are written by hand: the adapters `pi.md` and `antigravity.md`, and `models.md`, the model for each pstack role. pi has no Gemini model, so GPT 6.2 Sol takes pstack's Gemini seat on its review panels. `pstack-pi` fails when upstream's adapter maps a Cursor name that either adapter has no row for.
+
+In agy, pstack has three limits. Its subagents take only a model tier, so every pstack subagent runs on the session model, `models.md` sets only how many seats a panel has, and `setup-pstack` stays a pi command. agy registers `poteto-agent` and `comment-sicko` with `define_subagent` from their files. `skills.json` leaves out pstack's `swarm`, so `/swarm` stays Antigravity's own swarm.
+
+To update:
 
 ```bash
 pstack-pi --update

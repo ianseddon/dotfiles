@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": "../../.agents/pstack/upstream/skills",
+      "exclude": ["swarm"]
+    }
+  ]
+}

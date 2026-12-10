@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Recall
 
-In pi, read the pi adapter, `~/.agents/pstack/pi.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to pi.
+Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
 
 **Before you start or resume work, you rebuild the user's recent working context and hand back a tight capsule of where things stand now and what to do next.**
 

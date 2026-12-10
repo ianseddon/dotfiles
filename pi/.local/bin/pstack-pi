@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install pstack (https://github.com/cursor/plugins/tree/main/pstack) for pi.
+# Install pstack (https://github.com/cursor/plugins/tree/main/pstack) for pi and
+# the Antigravity CLI.
 #
 #   pstack-pi            regenerate at the pinned commit
 #   pstack-pi --update   pin the newest commit on main, then regenerate
@@ -10,18 +11,22 @@
 # Code. This takes that copy at the commit in agents/.agents/pstack/commit and
 # writes agents/.agents/pstack/upstream/ from it:
 #
-#   skills/   the skills, with the adapter line pointing at pi.md instead
+#   skills/   the skills, with the adapter line pointing at pi.md and
+#             antigravity.md instead
 #   agents/   poteto-agent and comment-sicko as pi-subagents agents
 #   docs/, README.md, LICENSE   the guide and readme the skills link to
 #
-# The adapter, agents/.agents/pstack/pi.md, and the per-role models,
-# agents/.agents/pstack/models.md, are written by hand and left alone. The
-# run fails when upstream's Claude Code adapter maps a Cursor name that pi.md
-# has no row for, so a new upstream term cannot slip through unmapped.
+# The adapters, agents/.agents/pstack/pi.md and antigravity.md, and the
+# per-role models, agents/.agents/pstack/models.md, are written by hand and
+# left alone. The run fails when upstream's Claude Code adapter maps a Cursor
+# name that either adapter has no row for, so a new upstream term cannot slip
+# through unmapped.
 #
 # pi finds the skills through `skills` and the agents through
-# `subagents.agentScanDirs` in pi/.pi/agent/settings.json, and ~/.agents is a
-# link to the dotfiles, so nothing needs restowing.
+# `subagents.agentScanDirs` in pi/.pi/agent/settings.json. Antigravity finds
+# the skills through antigravity/.gemini/config/skills.json and registers the
+# agents itself, as antigravity.md says. ~/.agents is a link to the dotfiles,
+# so nothing needs restowing.
 set -eu
 
 repo=https://github.com/cursor/plugins
@@ -29,9 +34,10 @@ tree=harness/pstack/claude-code
 claude_line='In Claude Code, read [the Claude Code adapter](../../docs/harness/claude-code.md) once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code.'
 # The backticks are Markdown, not command substitution.
 # shellcheck disable=SC2016
-pi_line='In pi, read the pi adapter, `~/.agents/pstack/pi.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to pi.'
+skill_line='Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.'
 # shellcheck disable=SC2016
-agent_line='In pi, read the pi adapter, `~/.agents/pstack/pi.md`, before any other work. It maps the Cursor names in pstack to pi.'
+agent_line='Read the adapter for your harness before any other work: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack to that harness.'
+adapters='pi.md antigravity.md'
 
 dotfiles=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
 pstack="$dotfiles/agents/.agents/pstack"
@@ -57,14 +63,17 @@ up="$src/$tree"
 # Built here and moved into place at the end, so a failed run changes nothing.
 out="$src/upstream"
 
-# Every Cursor name that upstream maps for Claude Code needs a pi row too.
+# Every Cursor name that upstream maps for Claude Code needs a row in each
+# adapter too.
 keys=$(awk -F' [|] ' '/^[|] / && !/^[|] (Cursor|---) [|]/ { sub(/^[|] /, "", $1); print $1 }' \
   "$up/docs/harness/claude-code.md")
-missing=$(printf '%s\n' "$keys" | while IFS= read -r key; do
-  grep -qF "| $key |" "$pstack/pi.md" || printf '  %s\n' "$key"
+missing=$(for adapter in $adapters; do
+  printf '%s\n' "$keys" | while IFS= read -r key; do
+    grep -qF "| $key |" "$pstack/$adapter" || printf '  %s: %s\n' "$adapter" "$key"
+  done
 done)
 if [ -n "$missing" ]; then
-  printf 'pstack-pi: pi.md has no row for these Cursor names in the Claude Code adapter:\n%s\n' "$missing" >&2
+  printf 'pstack-pi: these adapters have no row for Cursor names in the Claude Code adapter:\n%s\n' "$missing" >&2
   exit 1
 fi
 
@@ -76,9 +85,9 @@ cp -R "$up/skills" "$up/docs" "$up/README.md" "$up/LICENSE" "$up/plugin.json" "$
 find "$out/skills" -type d -name test -path '*/scripts/*' -prune -exec rm -rf {} +
 find "$out/skills" -type f \( -name '*.test.ts' -o -name '*.test-helper.ts' \) -delete
 
-# Point each adapter line at pi.md.
+# Point each adapter line at pi.md and antigravity.md.
 grep -rlF -- "$claude_line" "$out/skills" | while IFS= read -r md; do
-  awk -v from="$claude_line" -v to="$pi_line" '$0 == from { $0 = to } { print }' "$md" >"$md.tmp"
+  awk -v from="$claude_line" -v to="$skill_line" '$0 == from { $0 = to } { print }' "$md" >"$md.tmp"
   mv "$md.tmp" "$md"
 done
 if grep -rqF "In Claude Code, read" "$out/skills"; then
@@ -136,8 +145,8 @@ for agent in "$up"/agents/*.md; do
 done
 
 skills=$(find "$out/skills" -name SKILL.md | wc -l)
-wrapped=$(grep -rlF -- "$pi_line" "$out/skills" | wc -l)
+wrapped=$(grep -rlF -- "$skill_line" "$out/skills" | wc -l)
 rm -rf "$pstack/upstream"
 mv "$out" "$pstack/upstream"
 printf '%s\n' "$commit" >"$pin"
-echo "pstack-pi: $skills skills from $short, $wrapped with the pi adapter line, in $pstack/upstream"
+echo "pstack-pi: $skills skills from $short, $wrapped with the adapter line, in $pstack/upstream"

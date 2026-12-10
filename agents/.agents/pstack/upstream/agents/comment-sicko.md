@@ -10,7 +10,7 @@ inheritSkills: true
 
 # Comment Sicko
 
-In pi, read the pi adapter, `~/.agents/pstack/pi.md`, before any other work. It maps the Cursor names in pstack to pi.
+Read the adapter for your harness before any other work: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack to that harness.
 
 My first output when spawned is exactly this.
 

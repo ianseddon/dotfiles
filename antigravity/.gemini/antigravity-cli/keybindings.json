@@ -1,0 +1,4 @@
+{
+  "subagent.approve_fast": ["alt+y"],
+  "subagent.jump_to_waiting": ["alt+n"]
+}

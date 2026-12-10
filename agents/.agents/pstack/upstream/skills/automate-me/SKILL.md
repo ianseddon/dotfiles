@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Automate me
 
-In pi, read the pi adapter, `~/.agents/pstack/pi.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to pi.
+Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
 
 A guided flow for turning the user's working conventions into a skill agents will follow. The output is one `-mode` skill tailored to them (e.g. `jay-mode`, `priya-mode`).
 

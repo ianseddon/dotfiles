@@ -5,3 +5,5 @@ __pycache__/
 gpui-kit.d.ts
 # The branch-pr helper, built per machine (see its UPSTREAM.md).
 herdr-app/.config/herdr-app/mods/branch-pr/bin/
+# Dependencies that pstack's scripts install on first run (poteto-mode's bootstrap).
+agents/.agents/pstack/upstream/**/node_modules/

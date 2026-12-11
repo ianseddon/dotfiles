@@ -75,6 +75,6 @@ Antigravity has no Cursor Automations, Bugbot, Cursor cloud agents, or built-in 
 | Cursor cloud agents | `environment: "cloud"` maps to a subagent worktree, as in Subagent fields. Skip a step that needs the cloud agent itself, such as its dashboard status or its own machine. |
 | A built-in PR tool | Use the forge command that the step gives, such as `gh pr create`, with the **gh** skill. That is not a skip, so write no line. |
 | `/loop` and custom modes | For "keep going until done", follow the Autonomous run playbook in this session. |
-| `/deslop` from `cursor-team-kit` | Not installed. Skip with the line. |
+| `/deslop` from `cursor-team-kit` | The **deslop** skill, `~/.agents/skills/deslop/SKILL.md`. `read_file` it and follow it. When you tell the user to type it, write `/deslop`. |
 | `control-ui` from `cursor-team-kit` | The **agent-browser** skill. |
 | `control-cli` from `cursor-team-kit` | Not installed. Drive a CLI with `run_command`. For a full-screen TUI, skip with the line. |

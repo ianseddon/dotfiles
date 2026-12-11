@@ -31,6 +31,8 @@ export const ACTION_KINDS = [
   { id: "merge", label: "Merge or send to the merge queue" },
   { id: "agent_review", label: "Run an agent review" },
   { id: "fix_session", label: "Open a pi fix session" },
+  // Local patch (Ian's dotfiles): the `pr-conflicts` hc template, conflicts only, on Sonnet.
+  { id: "resolve_conflicts", label: "Resolve conflicts with pi (Sonnet)" },
 ];
 
 const MAX_RUNS_PER_PR_PER_HOUR = 5;
@@ -105,14 +107,20 @@ async function runAction(action, pr) {
       await startReview(pr, { then: "post" });
       return { ok: true, message: "Agent review started; its findings get posted to the PR." };
     case "fix_session":
-      if ((await startFixSession(pr, fixPrompt(pr), "fix", { bareSpaces: false })) !== true) {
-        notify({ title: `#${pr.number} ${pr.title}`, body: "A workflow asked for a fix session, but pi is already open on this PR, so none was started. Use Fix with pi to copy the fix prompt into it.", level: "info", timeout: 10000 });
-        return { ok: true, message: "pi is already open on this PR, so no fix session was started." };
-      }
-      return { ok: true, message: "Fix session opened." };
+      return openFixSession(pr, "pr-fix", "Use Fix with pi to copy the fix prompt into it.");
+    case "resolve_conflicts":
+      return openFixSession(pr, "pr-conflicts", "Ask it to rebase onto the base branch and resolve the conflicts.");
     default:
       return { ok: false, message: `Unknown action ${action.kind}` };
   }
+}
+
+async function openFixSession(pr, template, hint) {
+  if ((await startFixSession(pr, fixPrompt(pr), "fix", { bareSpaces: false, template })) !== true) {
+    notify({ title: `#${pr.number} ${pr.title}`, body: `A workflow asked for ${template}, but pi is already open on this PR, so none was started. ${hint}`, level: "info", timeout: 10000 });
+    return { ok: true, message: `pi is already open on this PR, so ${template} was not started.` };
+  }
+  return { ok: true, message: `${template} session opened.` };
 }
 
 const MAX_ATTEMPTS = 3;

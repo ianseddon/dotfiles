@@ -9,7 +9,7 @@ The `Pull-Requests` layout (`layouts/Pull-Requests.json`) shows it in the sideba
 | Here | Upstream |
 |---|---|
 | `mods/prs/`, except the files below | `pull-requests/mods/prs/` |
-| `mods/prs/tuicr.js`, `mods/prs/UPSTREAM.md` | none: local additions |
+| `mods/prs/tuicr.js`, `mods/prs/builtin-workflows.js`, `mods/prs/UPSTREAM.md` | none: local additions |
 | `layouts/Pull-Requests.json` | `pull-requests/layouts/Pull-Requests.json` |
 | `mods/prs/LICENSE` | the repository root |
 
@@ -26,6 +26,7 @@ Each patched place in the code starts with a `Local patch (Ian's dotfiles)` comm
 - **Review-requested queue** (`main.js`): the `prs.review-requested` command starts an agent review of every PR waiting on Ian's review that has none on its current head.
 - **Agent reviews run the `pr-review` template** (`runner.sh`, `agents.js`, `main.js`, `config.js`): upstream's lenses and judge are gone. `runner.sh` prepares the PR head and its diff, starts the template from the `herdr-core` package as an interactive pi in hc, and waits for it. The template reviews the PR on five axes, adds the `ian-reviewer` skill's lens and drafts every finding's comment in Ian's voice. The Findings tab shows each finding's category and its sources (`review`, `ian`). The lens and judge model settings are removed, since the template's command sets the model.
 - **Posting** (`actions.js`, `main.js`, `agents.js`): Post to PR runs the `ian-reviewer` skill's `post-review` script with the template's review body and one comment per finding. The script anchors each comment on its line or file and refuses the review, saying why, when it can't. Upstream built the request from mixed `gh api -f`/`-F` fields, which gh reorders, so a review with two or more inline comments failed and fell back to a list with `path:line` in the review body.
+- **Conflict workflow** (`automation.js`, `agents.js`, `runner.js`, `store.js`, `builtin-workflows.js`): the "Resolve conflicts with pi (Sonnet)" action starts the `pr-conflicts` hc template, which only rebases and resolves conflicts, on `cpa/claude-sonnet`. It reuses the fix route and its `fix #N` tab, so it never starts beside another fixer. `builtin-workflows.js` defines "Resolve conflicts on my PRs with Sonnet" (trigger: Has conflicts; My PRs only). `store.js` adds it to the state once, so turning it off or deleting it on the Workflows page sticks.
 - **Review in tuicr** (`tuicr.js`, `main.js`): the Findings tab can open the PR in tuicr with the findings as draft comments. A finding tuicr can't place on its line goes on the whole file, never with a line number in its text.
 - **Start pi in the PR's space** (`claude.js`, `agents.js`): "pi on this PR" and "Fix with pi" show existing work instead of starting pi only when pi is already on the PR. Upstream also stopped at a bare space on the PR's branch, which every worktrunk checkout has, so pi never started. pi now opens in that space, and a fix's `pr-fix` agent lands there through its labels.
 - **Linux** (`actions.js`): `xdg-open` and `wl-copy` replace macOS's `open` and `osascript`. `wl-copy`'s output goes to `/dev/null`: its background process otherwise holds `exec`'s pipes open, and the copy never returns.

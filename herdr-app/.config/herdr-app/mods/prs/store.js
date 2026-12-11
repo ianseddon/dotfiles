@@ -1,4 +1,5 @@
 import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
+import { BUILTIN_WORKFLOWS } from "./builtin-workflows.js";
 
 const EMPTY = {
   version: 1,
@@ -6,6 +7,7 @@ const EMPTY = {
   hiddenReviews: [],
   filters: [],
   workflows: [],
+  seededWorkflows: [],
   loops: [],
   runs: {},
   findings: {},
@@ -37,6 +39,12 @@ const RENAMED_ACTIONS = { agent_review_fix: "agent_review" };
 function migrate(state) {
   for (const workflow of state.workflows ?? []) {
     for (const action of workflow.actions ?? []) action.kind = RENAMED_ACTIONS[action.kind] ?? action.kind;
+  }
+  // Local patch (Ian's dotfiles): seed the dotfiles' workflows (builtin-workflows.js).
+  for (const workflow of BUILTIN_WORKFLOWS) {
+    if (state.seededWorkflows.includes(workflow.id)) continue;
+    if (!state.workflows.some((item) => item.id === workflow.id)) state.workflows.push(JSON.parse(JSON.stringify(workflow)));
+    state.seededWorkflows.push(workflow.id);
   }
   return state;
 }

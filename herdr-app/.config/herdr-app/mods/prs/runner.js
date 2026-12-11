@@ -162,7 +162,8 @@ export async function launchClaudeOnPr(pr, claudeArgs, tabName) {
 // one the work board dispatches, so every route follows one fix policy. The
 // worktree comes from `wt switch pr:<n>`; herdr.space/herdr.tab labels put the
 // agent in the PR's space on the runner machine (else a new space), and the tab
-// is named `tabName` so this mod finds the work again.
+// is named `tabName` so this mod finds the work again. A narrower template, such
+// as `pr-conflicts` (conflicts only, on Sonnet), goes through the same route.
 const WT_PR_SCRIPT = `set -eo pipefail
 checkout="$1"; repo="$2"; number="$3"; branch="$4"
 [ -d "$checkout/.git" ] || [ -f "$checkout/.git" ] || gh repo clone "$repo" "$checkout" -- --filter=blob:none >&2
@@ -184,7 +185,7 @@ const localId = (id, machine) => (machine && id.startsWith(`${machine}/`) ? id.s
 const appId = (id, machine) => (machine ? `${machine}/${id}` : id);
 const pause = (seconds) => exec("sleep", [String(seconds)]).catch(() => null);
 
-export async function dispatchPrFix(pr, task, tabName) {
+export async function dispatchPrFix(pr, task, tabName, template = "pr-fix") {
   const machine = runnerMachine();
   const checkout = await checkoutFor(pr.repo, machine);
   const switched = await runOn(machine, WT_PR_SCRIPT, [checkout, pr.repo, String(pr.number), pr.headRef ?? ""]);
@@ -198,12 +199,12 @@ export async function dispatchPrFix(pr, task, tabName) {
   const tabId = `fix-${pr.number}-${Date.now().toString(36)}`;
   const result = await exec("hc", [
     "run", "--bg", "--json", "--no-parent",
-    "--name", slug(`fix-${pr.repo.split("/")[1]}-${pr.number}`, 32),
+    "--name", slug(`${template.replace(/^pr-/, "")}-${pr.repo.split("/")[1]}-${pr.number}`, 32),
     "--cwd", path,
     "--label", `herdr.space=${spaceId}`,
     "--label", `herdr.tab=${tabId}`,
     ...(machine ? ["--on", machine] : []),
-    "pr-fix", task,
+    template, task,
   ], { timeout: 120000 });
   let launched = null;
   try {
@@ -214,7 +215,7 @@ export async function dispatchPrFix(pr, task, tabName) {
     try {
       error = JSON.parse(result.stderr).error;
     } catch {}
-    if (error?.kind === "spawn_failed" && error.message.includes('"pr-fix"')) throw new Error(`${machine ?? "This computer"} has no pr-fix template. Stow the dotfiles' herdr-core package there.`);
+    if (error?.kind === "spawn_failed" && error.message.includes(`"${template}"`)) throw new Error(`${machine ?? "This computer"} has no ${template} template. Stow the dotfiles' herdr-core package there.`);
     throw new Error(error ? [error.message, error.hint].filter(Boolean).join(". ") : (result.stderr || `hc exited with code ${result.code}`).trim());
   }
   // The window adopts labelled terminals as it hears of them: name the tab once it shows.

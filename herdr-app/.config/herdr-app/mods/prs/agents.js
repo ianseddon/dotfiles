@@ -50,8 +50,10 @@ ${prompt}`;
 // Local patch (Ian's dotfiles): only a pi already on the PR gets the prompt
 // pasted instead. A bare space on the PR's branch (every worktrunk checkout has
 // one) no longer stops the launch: dispatchPrFix and launchClaudeOnPr put the
-// agent in that space.
-export async function startFixSession(pr, prompt, label = "fix", { bareSpaces = false } = {}) {
+// agent in that space. `template` picks the hc template for a fix: `pr-fix`, or
+// a narrower one such as `pr-conflicts`. Its tab is still named `fix #N`, so a
+// second fixer never starts beside it.
+export async function startFixSession(pr, prompt, label = "fix", { bareSpaces = false, template = "pr-fix" } = {}) {
   const tabName = `${label} ${prRef(pr)}`;
   return launchOnce(tabName, async () => {
     const shown = await showPrWork(pr, { bareSpaces });
@@ -60,11 +62,11 @@ export async function startFixSession(pr, prompt, label = "fix", { bareSpaces = 
     const shownLater = await showPrWork(pr, { bareSpaces });
     if (shownLater) return { shown: shownLater };
     const machine = label === "fix"
-      ? await dispatchPrFix(pr, prompt, tabName)
+      ? await dispatchPrFix(pr, prompt, tabName, template)
       : await launchClaudeOnPr(pr, [...(label === "review" ? ["--no-approve"] : []), "--", prompt], tabName);
     await updateStore((state) => {
       const id = newId();
-      state.runs[id] = { id, kind: label, interactive: true, machine, repo: pr.repo, number: pr.number, title: pr.title, startedAt: new Date().toISOString(), status: "interactive", tabName };
+      state.runs[id] = { id, kind: label, ...(label === "fix" ? { template } : {}), interactive: true, machine, repo: pr.repo, number: pr.number, title: pr.title, startedAt: new Date().toISOString(), status: "interactive", tabName };
     });
     return true;
   });

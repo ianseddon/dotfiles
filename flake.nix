@@ -44,6 +44,7 @@
       # packages. Each becomes a profile: `nix profile add path:.#<name>`.
       hosts = {
         desktop = import ./nix/hosts/desktop.nix { inherit pkgs dev; };
+        laptop = import ./nix/hosts/laptop.nix { inherit pkgs dev; };
         m75q = import ./nix/hosts/m75q.nix { inherit pkgs dev; };
       };
 

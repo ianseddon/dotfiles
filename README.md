@@ -1,37 +1,38 @@
 # Dotfiles
 
-Dotfiles for two Arch machines, deployed with [GNU Stow](https://www.gnu.org/software/stow/):
+Dotfiles for three Arch machines, deployed with [GNU Stow](https://www.gnu.org/software/stow/):
 
 - **Desktop:** the Hyprland workstation. `XDG_CONFIG_HOME` is set (uwsm).
+- **Laptop:** the Arch laptop (ROG Zephyrus G14). Uses the shared development profile and CLI config; Arch keeps the system Docker daemon, hardware tooling, desktop session, and GUI apps.
 - **M75q:** the headless development host on the tailnet, reached over Tailscale SSH and Herdr. `XDG_CONFIG_HOME` is unset. It is a tagged Tailscale node (`tag:server`), so it has no personal owner: the tailnet policy has to let your devices reach `tag:server`.
 
-Both run the same development tools from one Nix flake and the same agent, review, and shell config from the Stow packages here. What only one machine needs is in its own place: `nix/hosts/<name>.nix` for packages, the `m75q` package for the M75q's units.
+All three run the same development tools from one Nix flake and the same agent, review, and shell config from the Stow packages here. What only one machine needs is in its own place: `nix/hosts/<name>.nix` for packages, the `m75q` package for the M75q's units.
 
 ## Structure
 
 Each top-level directory is a Stow package, mirroring `$HOME`.
 
-| Package | What it holds | Desktop | M75q |
-|---|---|---|---|
-| `nix` | The flake and its fish/session PATH integration | ✓ | ✓ |
-| `m75q` | Rootless Docker, the legacy herdr TUI's server unit (see [Herdr](#herdr)), `DOCKER_HOST` | | ✓ |
-| `fish` | Shell config and functions; the Tide prompt's settings (`conf.d/tide.fish`) | ✓ | ✓ |
-| `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ |
-| `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ |
-| `agents` | `~/AGENTS.md` and shared skills | ✓ | ✓ |
-| `pi`, `claude`, `antigravity` | pi, Claude Code and Antigravity CLI settings | ✓ | ✓ |
-| `worktrunk`, `hunk`, `tuicr` | Worktrees and review | ✓ | ✓ |
-| `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | |
-| `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches, and the PR panel's `pr-review` and `pr-conflicts`) | ✓ | ✓ |
-| `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | ✓ |
-| `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | |
-| `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | |
-| `quickshell` | The desktop shell (see [Shell](#shell)) | ✓ | |
-| `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | |
-| `proton-pass` | SSH agent serving keys from Proton Pass | ✓ | |
-| `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | |
-| `himalaya` | The mail CLI, on Fastmail over JMAP (see [Mail](#mail)) | ✓ | |
-| `commitizen` | Commit message conventions | ✓ | ✓ |
+| Package | What it holds | Desktop | Laptop | M75q |
+|---|---|---|---|---|
+| `nix` | The flake and its fish/session PATH integration | ✓ | ✓ | ✓ |
+| `m75q` | Rootless Docker, the legacy herdr TUI's server unit (see [Herdr](#herdr)), `DOCKER_HOST` | | | ✓ |
+| `fish` | Shell config and functions; the Tide prompt's settings (`conf.d/tide.fish`) | ✓ | ✓ | ✓ |
+| `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ | ✓ |
+| `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ | ✓ |
+| `agents` | `~/AGENTS.md` and shared skills | ✓ | ✓ | ✓ |
+| `pi`, `claude`, `antigravity` | pi, Claude Code and Antigravity CLI settings | ✓ | ✓ | ✓ |
+| `worktrunk`, `hunk`, `tuicr` | Worktrees and review | ✓ | ✓ | ✓ |
+| `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | ✓ | |
+| `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches, and the PR panel's `pr-review` and `pr-conflicts`) | ✓ | ✓ | ✓ |
+| `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | | ✓ |
+| `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | | |
+| `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | | |
+| `quickshell` | The desktop shell (see [Shell](#shell)) | ✓ | | |
+| `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | | |
+| `proton-pass` | SSH agent serving keys from Proton Pass | ✓ | | |
+| `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | | |
+| `himalaya` | The mail CLI, on Fastmail over JMAP (see [Mail](#mail)) | ✓ | | |
+| `commitizen` | Commit message conventions | ✓ | ✓ | ✓ |
 
 `ly`, `pam` and `pacman` are system files, installed into `/etc` by hand rather than stowed; `i3` is the retired X11 session, kept for reference. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
 
@@ -47,7 +48,7 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 - **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex, Antigravity CLI), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
 - **Stow owns:** the dotfile symlinks. No Home Manager.
 
-A tool belongs in `dev.nix` when both machines use it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
+A tool belongs in `dev.nix` when every machine uses it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
 
 nixpkgs is the only flake input that moves on its own, so `nix flake update` advances everything. pi is the exception: it comes from its repository at a release tag (`inputs.pi.url` in `flake.nix`), because nixpkgs trails its releases and its main branch often doesn't build.
 
@@ -63,7 +64,7 @@ sudo tailscale up --ssh
 
 git clone https://github.com/ianseddon/dotfiles.git ~/dotfiles
 cd ~/dotfiles
-# `desktop` or `m75q`. Explicit flags: the user-level nix.conf isn't stowed yet.
+# `desktop`, `laptop`, or `m75q`. Explicit flags: the user-level nix.conf isn't stowed yet.
 nix --extra-experimental-features 'nix-command flakes' profile add path:.#m75q
 export PATH="$HOME/.nix-profile/bin:$PATH"
 
@@ -94,8 +95,8 @@ Then sign in: `gh auth login`, `claude`, `codex login`, `agy`, and pi's `/login`
 ```bash
 cd ~/dotfiles
 nix flake update --flake path:.          # nixpkgs; a pi release is an edit of its tag
-nix build --no-link path:.#desktop path:.#m75q
-nix profile upgrade desktop               # or m75q
+nix build --no-link path:.#desktop path:.#laptop path:.#m75q
+nix profile upgrade desktop               # or laptop, m75q
 # Review and commit flake.lock.
 
 nix profile history
@@ -344,7 +345,7 @@ cp -R ~/dotfiles/hunk/extensions/* ~/.config/hunk/extensions/
 
 Herdr has two parts. The desktop app, `herdr-app`, draws spaces, tabs and panes. Its core, `herdr-core` (`hc`), runs the terminals and keeps them alive when the window closes. The desktop installs the app from herdr.dev; it updates itself and brings its own `hc`. The M75q gets `herdr-core` from its Nix profile, and the desktop opens it as a machine (`hc machine add m75q`), so its spaces sit beside the local ones.
 
-- `herdr-app` (desktop only) holds the work-board layout, its mods, and `keys.json`. `worktree-wt` is a fork of Herdr's shipped worktree dialog that creates and removes worktrees with worktrunk; `spaces-wt`, `tabs-wt`, `menu-wt` and `new-menu-wt` are forks only so that they open it, and the layout uses them (its `terminal_menu` too). Each clone's `mod.json` records the Herdr version it came from (`cloned_from`): when Herdr changes the originals, diff them against that version and carry the changes over. Stow it after the app's first start, without `--no-folding`: each mod is linked as a whole directory, while `layouts/` and `mods/` stay real because the app writes its own files there.
+- `herdr-app` (desktop and laptop) holds the work-board layout, its mods, and `keys.json`. `worktree-wt` is a fork of Herdr's shipped worktree dialog that creates and removes worktrees with worktrunk; `spaces-wt`, `tabs-wt`, `menu-wt` and `new-menu-wt` are forks only so that they open it, and the layout uses them (its `terminal_menu` too). Each clone's `mod.json` records the Herdr version it came from (`cloned_from`): when Herdr changes the originals, diff them against that version and carry the changes over. Stow it after the app's first start, without `--no-folding`: each mod is linked as a whole directory, while `layouts/` and `mods/` stay real because the app writes its own files there.
 - `branch-pr` (in `herdr-app`) is the PR panel from [munza/herdr-mods](https://github.com/munza/herdr-mods/tree/main/branch-pr), vendored with a patch so its checkouts go through worktrunk (its `UPSTREAM.md` lists the patches and how to update). The board's "PR details" opens it in a drawer beside the columns, and the workspace's PRs button opens it beside Files and Changes. It calls `gh` through a small Go helper, built once per desktop: `go -C ~/.config/herdr-app/mods/branch-pr/helper build -o ../bin/herdr-pr .`
 - `prs` (in `herdr-app`) is the trial PR panel from [PostHog/herdr](https://github.com/PostHog/herdr/tree/main/pull-requests), vendored with its `Pull-Requests` layout and patched to run pi, worktrunk, and the `pr-fix` and `pr-review` templates (its `UPSTREAM.md` lists the patches). See [docs/pr-review.md](docs/pr-review.md).
 - Herdr hot-reloads only the mod folders it saw when it started, so restart the app after linking a new mod.
@@ -378,7 +379,7 @@ Open `https://agent-browser.hawk-monster.ts.net` (`https://m75q.hawk-monster.ts.
 
 ## Secrets
 
-None are in this repository. The agents' API keys (`KAGI_API_KEY`, `OPENCODE_API_KEY`, `CLIPROXYAPI_API_KEY`) live in the `agents` project of the self-hosted [Infisical](https://infisical.ians.cloud), environment `prod`. Each machine reads it as its own Universal Auth machine identity (`desktop`, `m75q`) with the project's Viewer role, so either can be revoked alone.
+None are in this repository. The agents' API keys (`KAGI_API_KEY`, `OPENCODE_API_KEY`, `CLIPROXYAPI_API_KEY`) live in the `agents` project of the self-hosted [Infisical](https://infisical.ians.cloud), environment `prod`. Each machine reads it as its own Universal Auth machine identity (`desktop`, `laptop`, `m75q`) with the project's Viewer role, so each can be revoked alone.
 
 ```bash
 agent-secrets-login    # once per machine: project ID, client ID, client secret

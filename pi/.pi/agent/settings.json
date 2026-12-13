@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
   "defaultProvider": "cpa",
-  "defaultModel": "claude-opus",
+  "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
   "packages": [
     "npm:pi-wakatime",

@@ -6,7 +6,7 @@
   # releases and its main branch often does not build.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   inputs.pi = {
-    url = "github:earendil-works/pi/v1.9.0";
+    url = "github:earendil-works/pi/v1.10.0";
     flake = false;
   };
   inputs.treefmt-nix = {

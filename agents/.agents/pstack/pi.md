@@ -41,18 +41,18 @@ This file is written by hand. `pstack-pi` regenerates `upstream/` and fails when
 | Cursor | pi |
 | --- | --- |
 | `claude-<family>-<version>-<effort>[-fast]`, such as `claude-opus-5-5-xhigh` | `model: "cpa/claude-<family>-<version>:<effort>"`, such as `cpa/claude-opus-5-5:xhigh`. Drop `-fast`: pi has no fast variant, so "Opus 5.5 always runs its `-fast` slug" does not apply. |
-| A `gemini-*` or other non-Claude slug | A `gemini-*` slug is `opencode/gpt-6.2-sol:<effort>`. pi has no Gemini model, and GPT 6.2 Sol keeps a third vendor on the panels. For any other slug, omit `model` so the child runs on the session model, and say so. |
+| A `gemini-*` or other non-Claude slug | A `gemini-*` slug is `google-ai-ultra/gemini-4-neon:<effort>` (Gemini 4 Neon through the google-ai-ultra provider). For any other slug, omit `model` so the child runs on the session model, and say so. |
 | `auto` or `inherit-parent` | Omit `model`. Spawn `delegate`, not `poteto-agent`, whose default is Opus. |
 | The `pstack-models.mdc` rule, `~/.cursor/rules/pstack-models.mdc` | `~/.agents/pstack/models.md`. Read it before the first subagent launch of the session. If the file or the role's line is missing, map the skill's default slug with the rows above. |
 | A role value `<model> <effort>`, such as `opus high` | A role value is already a pi model, `<provider>/<model>:<effort>`, such as `cpa/claude-opus-5-5:high`. Pass it as `model` unchanged. Where a skill changes the effort token of a slug, change the part after `:`. |
-| Vendors, as in arena's cross-judge rule | `cpa/claude-*` models are one vendor, Anthropic. `opencode/gpt-*` and `cpa/gpt-*` models are another, OpenAI. |
+| Vendors, as in arena's cross-judge rule | `cpa/claude-*` models are one vendor, Anthropic. `opencode/gpt-*` and `cpa/gpt-*` models are another, OpenAI. `google-ai-ultra/gemini-*` models are a third, Google. |
 
 ## setup-pstack
 
 pi loads no rule files, so `setup-pstack` writes `~/.agents/pstack/models.md`, and the Models table points skills at it. Follow its steps with these changes:
 
 - Detect. The detected models are the ones `pi --list-models` prints, written `<provider>/<model>`. Each takes the effort `low`, `medium`, `high`, or `xhigh` after a `:`, such as `cpa/claude-opus-5-5:xhigh`. The effort is the part after `:`, so the budget step works as written.
-- Defaults. Map each default slug with the Models table: `claude-opus-5-5-xhigh-fast` is `cpa/claude-opus-5-5:xhigh`, `claude-opus-5-5-high-fast` is `cpa/claude-opus-5-5:high`, `claude-fable-5-2-high` is `cpa/claude-fable-5-2:high`, and `gemini-4-neon-xhigh` is `opencode/gpt-6.2-sol:xhigh`.
+- Defaults. Map each default slug with the Models table: `claude-opus-5-5-xhigh-fast` is `cpa/claude-opus-5-5:xhigh`, `claude-opus-5-5-high-fast` is `cpa/claude-opus-5-5:high`, `claude-fable-5-2-high` is `cpa/claude-fable-5-2:high`, and `gemini-4-neon-xhigh` is `google-ai-ultra/gemini-4-neon:high`.
 - Write. Write `~/.agents/pstack/models.md` with no frontmatter, then the comment lines, the `# defaults: 3` line, the `# budget` line, and one line per role. Overwrite the whole file. `~/.agents` is a link into `~/dotfiles`, so tell the user the change is in the dotfiles repository.
 
 ## Paths

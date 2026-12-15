@@ -10,7 +10,7 @@ import { loadConfig, config, updateConfig, configPath, machineLabel } from "./co
 import { forgetCheckouts, checkoutFor } from "./runner.js";
 import { loadTrunk, dequeue, resetTrunk } from "./trunk.js";
 import { fetchServices, isIncident, queueService, statusOverview } from "./status.js";
-import { sidebarHeader, sidebarMine, sidebarReviews, sidebarRail, statusLine, prIcon, progressLine, stackHeader, gatesFor, splitByNeed, isQuiet, rowButtons, nextFor, needsYou, workRank } from "./sidebar.js";
+import { AUTHOR_SECTIONS, sidebarHeader, sidebarMine, sidebarReviews, sidebarRail, statusLine, prIcon, progressLine, stackHeader, gatesFor, splitByNeed, isQuiet, rowButtons, nextFor, needsYou, workRank } from "./sidebar.js";
 import { visualAsks, stackGroups, withoutDraftStacks, step, queueFor, withTrunkQueue } from "./steps.js";
 import { openClaude, pasteIntoClaude, CLAUDE_ICON } from "./claude.js";
 import { reviewInTuicr } from "./tuicr.js";
@@ -69,6 +69,7 @@ const hasPage = () => Boolean(findNode(layout(), VIEW_STACK));
 const pageShown = () => findNode(layout(), VIEW_STACK)?.active === PAGE_NODE;
 const showView = (child) => hasPage() && run("layout.select", { stack: VIEW_STACK, child });
 
+const LAST_PAGE = "prs.page.last";
 const PAGE_DIALOG = { mod: "prs", kind: "dialog", width: 0.96, height: 0.94, props: { page: true } };
 const PAGE_OVERLAY = "prs.page.overlay";
 
@@ -248,7 +249,7 @@ function menuEntries(pr, scope) {
       ["open", "Open on GitHub"],
       ["copyLink", "Copy as Markdown link"],
       ["claude", "pi on this PR"],
-      ["agentReview", "Agent review (headless)"],
+      ["agentReview", "Background review"],
       ["reviewInClaude", "Review in pi"],
       ["approve", "Approve…"],
       ["hide", pr.hidden ? "Unhide" : "Hide"],
@@ -260,7 +261,7 @@ function menuEntries(pr, scope) {
     ["copyLink", "Copy as Markdown link"],
     ["claude", "pi on this PR"],
     ["fix", "Fix with pi"],
-    ["agentReview", "Agent review (headless)"],
+    ["agentReview", "Background review"],
     ...(pr.mine && pr.isDraft ? [["markReady", "Mark ready for review"]] : []),
     ...(pr.mine ? [["merge", isTrunkPr(pr) || usesTrunk(pr) ? "Send to merge queue…" : "Merge…"]] : []),
     ...(pr.mine && isTrunkPr(pr) ? [["dequeue", "Remove from merge queue…"]] : []),
@@ -310,12 +311,12 @@ export default class Prs extends View {
   }
 
   initPanel(cx) {
-    this.page = localStorage.getItem("page") ?? "mine";
+    this.page = shared(LAST_PAGE) ?? localStorage.getItem("page") ?? "mine";
     const requested = shared("prs.page.request");
     if (requested && Date.now() - requested.at < 15000) this.page = requested.page;
     if (!PAGES.some((page) => page.id === this.page)) this.page = "mine";
     this.sidebarTab = localStorage.getItem("sidebarTab") === "reviews" ? "reviews" : "mine";
-    this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["review:teams","queue:merged"]'));
+    this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["queue:merged"]'));
     this.trunk = shared("prs.cache.trunk") ?? null;
     this.serviceStatus = shared("prs.cache.services") ?? null;
     this.mineFailures = 0;
@@ -509,7 +510,7 @@ export default class Prs extends View {
     cx.spawn(async (cx) => {
       try {
         await Promise.all([loadStore(), loadConfig()]);
-        this.mine = await fetchMyPrs(repos(), store().watched, config().trunk?.repo ?? null, this.trunk);
+        this.mine = await fetchMyPrs(repos(), store().watched, config().trunk?.repo ?? null, this.trunk, this.mine?.prs);
         this.mineFailures = 0;
         this.mineError = null;
         setShared("prs.cache.mine", this.mine);
@@ -636,6 +637,7 @@ export default class Prs extends View {
       this.seenPageRequest = request.at;
       this.page = request.page;
       localStorage.setItem("page", request.page);
+      setShared(LAST_PAGE, request.page);
     }
   }
 
@@ -744,7 +746,7 @@ export default class Prs extends View {
     cx.spawn(async (cx) => {
       try {
         await loadConfig();
-        this.reviews = await fetchReviews(repos(), this.trunk);
+        this.reviews = await fetchReviews(repos(), this.trunk, this.reviews);
         this.reviewsFailures = 0;
         this.reviewsError = null;
         setShared("prs.cache.reviews", this.reviews);
@@ -863,6 +865,7 @@ export default class Prs extends View {
   setPage(id, cx) {
     this.page = id;
     localStorage.setItem("page", id);
+    setShared(LAST_PAGE, id);
     cx.notify();
   }
 
@@ -945,7 +948,9 @@ export default class Prs extends View {
           .font_semibold()
           .text_color(t.dim)
           .child(div().flex_1().child("TITLE"))
-          .child(columnsFit.gate === GATE_WIDTH
+          .child(this.page === "reviews"
+            ? div().w(statusWidth(columnsFit.gate)).flex_none().child("REVIEWERS")
+            : columnsFit.gate === GATE_WIDTH
             ? h_flex().w(statusWidth(columnsFit.gate)).flex_none().gap(3).children(GATE_HEADERS.map((label) => div().w(columnsFit.gate).flex_none().text_size(10).child(label)))
             : div().w(statusWidth(columnsFit.gate)).flex_none().child("READINESS"))
           .child(div().w(columnsFit.actions).flex_none())
@@ -1002,7 +1007,7 @@ export default class Prs extends View {
     const columnsFit = this.wideLayout();
     const entries = [
       ...(scope === "reviews" ? [["reviewInClaude", "terminal", "Review in pi"]] : []),
-      ["agentReview", "bot", "Agent review (headless)"],
+      ["agentReview", "bot", "Background review"],
       ["copyLink", "copy", "Copy as Markdown link"],
       ["open", "external", "Open on GitHub"],
     ];
@@ -1087,10 +1092,16 @@ export default class Prs extends View {
           h_flex().gap(6).items_center().child(prIcon(this, t, pr, { scope: "reviews" })).child(div().flex_1().min_w(0).child(this.titleLine(t, pr))),
           div().pl(19).truncate().text_size(TEXT.meta).text_color(t.dim).child(`${pr.repo}#${pr.number}${via ? ` · via ${via}` : ""} · updated ${ago(pr.updatedAt)}`),
         ],
-        v_flex().w(statusWidth(columnsFit.gate)).flex_none().gap(5).child(statusLine(this, t, pr, { scope: "reviews", buttons: false })).child(gateStrip(t, id, gatesFor(this, pr, null, "reviews"), { segment: columnsFit.gate, height: 4 })),
+        v_flex().w(statusWidth(columnsFit.gate)).flex_none().gap(5).child(statusLine(this, t, pr, { scope: "reviews", buttons: false })),
       );
     };
-    const rows = visible.length ? visible.map(row) : [empty(t, "No PRs waiting on your review.")];
+    const rows = visible.length ? [] : [empty(t, "No PRs waiting on your review.")];
+    for (const { scope, label } of AUTHOR_SECTIONS) {
+      const prs = visible.filter((pr) => (pr.authorScope ?? "member") === scope);
+      if (!prs.length) continue;
+      rows.push(div().px(2).child(section(t, `${label} · ${prs.length}`)));
+      rows.push(...prs.map(row));
+    }
     if (hidden.length) {
       rows.push(
         h_flex()
@@ -1411,7 +1422,7 @@ export default class Prs extends View {
 
   codeRows(t) {
     const runs = Object.values(store().runs).filter((run) => run.kind === "review" && !run.interactive).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-    if (!runs.length) return [empty(t, "No agent reviews yet. Right-click a PR and pick Agent review.")];
+    if (!runs.length) return [empty(t, "No agent reviews yet. Right-click a PR and pick Background review.")];
     const active = runs.filter((run) => !run.archivedAt);
     const archived = runs.filter((run) => run.archivedAt);
     const finished = active.filter((run) => run.status !== "running");
@@ -1829,7 +1840,7 @@ export default class Prs extends View {
     const actions = pr.mine
       ? [
           ["fix", "Fix with pi", () => NAMED.fix(pr)],
-          ["agentReview", "Agent review", () => NAMED.agentReview(pr)],
+          ["agentReview", "Background review", () => NAMED.agentReview(pr)],
           ...(pr.isDraft ? [["markReady", "Ready for review", () => NAMED.markReady(pr)]] : []),
           ...(pr.queue?.active || pr.state === "MERGED" || pr.state === "CLOSED" ? [] : [["merge", sendsToTrunk(pr) ? "Send to queue…" : "Merge…", () => choose("merge", pr)]]),
           ["updateBranch", "Update branch", () => NAMED.updateBranch(pr)],
@@ -1837,7 +1848,7 @@ export default class Prs extends View {
         ]
       : [
           ["review", "Review in pi", () => NAMED.reviewInClaude(pr)],
-          ["agentReview", "Agent review", () => NAMED.agentReview(pr)],
+          ["agentReview", "Background review", () => NAMED.agentReview(pr)],
           ["approve", "Approve…", () => choose("approve", pr)],
           ...(failed ? [rerun] : []),
         ];

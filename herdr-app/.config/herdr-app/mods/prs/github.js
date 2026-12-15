@@ -8,38 +8,47 @@ const PR_FIELDS = `fragment PrFields on PullRequest {
   id number url title isDraft state createdAt updatedAt
   author { login __typename } authorAssociation
   headRefName baseRefName isCrossRepository repository { nameWithOwner }
-  mergeable mergeStateStatus reviewDecision additions deletions changedFiles
+  mergeable reviewDecision additions deletions changedFiles
   autoMergeRequest { enabledAt } mergeQueueEntry { state position }
   stack { size } stackEntry { position }
   labels(first: 30) { nodes { name } }
   latestOpinionatedReviews(first: 20) { nodes { state author { login __typename } } }
-  reviews(last: 10) { nodes { submittedAt author { login } } }
+  reviews(last: 10) { nodes { submittedAt state body comments { totalCount } author { login } } }
   reviewThreads(first: 30) { nodes { isResolved isOutdated comments(first: 1) { nodes { author { login __typename } } } } }
   ${CHECK_COUNTS}
 }`;
 
 const MY_PRS_QUERY = `query($q: String!, $after: String) { viewer { login }
-  search(query: $q, type: ISSUE, first: 20, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ...PrFields } } } } ${PR_FIELDS}`;
+  search(query: $q, type: ISSUE, first: 10, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ...PrFields } } } } ${PR_FIELDS}`;
 
 const REVIEW_FIELDS = `fragment ReviewFields on PullRequest {
   id number url title isDraft createdAt updatedAt additions deletions changedFiles
   author { login __typename } authorAssociation headRefName baseRefName isCrossRepository repository { nameWithOwner }
-  mergeable mergeStateStatus reviewDecision autoMergeRequest { enabledAt } mergeQueueEntry { state position }
+  mergeable reviewDecision autoMergeRequest { enabledAt } mergeQueueEntry { state position }
   stack { size } stackEntry { position }
   labels(first: 30) { nodes { name } }
   viewerLatestReview { state }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { combinedSlug } } } }
   timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], first: 1) { nodes { ... on ReviewRequestedEvent { createdAt } } }
-  reviews(last: 10) { nodes { submittedAt author { login } } }
+  latestOpinionatedReviews(first: 20) { nodes { state author { login __typename } } }
+  reviews(last: 50) { nodes { submittedAt state body comments { totalCount } author { login __typename } } }
   reviewThreads(first: 30) { nodes { isResolved comments(first: 1) { nodes { author { login __typename } } } } }
   ${CHECK_COUNTS}
 }`;
 
+const MERGE_STATE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { mergeStateStatus } } }`;
+
+const MERGE_STATE_CONCURRENCY = 6;
+
 const REVIEWS_QUERY = `query($q: String!, $after: String) { viewer { login }
-  search(query: $q, type: ISSUE, first: 20, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ...ReviewFields } } } } ${REVIEW_FIELDS}`;
+  search(query: $q, type: ISSUE, first: 10, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ...ReviewFields } } } } ${REVIEW_FIELDS}`;
 
 const TEAMS_QUERY = `query($org: String!, $login: String!) { organization(login: $org) {
   teams(first: 100, userLogins: [$login]) { nodes { combinedSlug } } } }`;
+
+const TEAM_MEMBERS_QUERY = `query($org: String!, $slug: String!) { organization(login: $org) {
+  team(slug: $slug) { members(first: 100) { nodes { login } } } } }`;
 
 const DETAIL_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -51,9 +60,21 @@ const DETAIL_QUERY = `query($owner: String!, $name: String!, $number: Int!, $aft
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes { __typename
-        ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+        ... on CheckRun { name status conclusion detailsUrl startedAt isRequired(pullRequestNumber: $number) }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) } } } } } } }
   } } }`;
+
+const CHECKS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { __typename
+        ... on CheckRun { name status conclusion detailsUrl startedAt }
+        ... on StatusContext { context state targetUrl } } } } } } }
+  } } }`;
+
+const CHECK_PAGES = 6;
+const CHECK_CONCURRENCY = 6;
 
 const TRANSIENT = /HTTP 5\d\d|timeout|timed out|EOF|connection reset|something went wrong/i;
 const RATE_LIMITED = /rate limit|abuse detection/i;
@@ -139,22 +160,56 @@ const FAILED = ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "E
 const CANCELLED = ["CANCELLED", "STALE"];
 const RUNNING = ["IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED", "EXPECTED"];
 
+function addToCounts(counts, state, count) {
+  if (!count) return;
+  if (PASSED.includes(state)) counts.passed += count;
+  else if (FAILED.includes(state)) counts.failed += count;
+  else if (RUNNING.includes(state)) counts.inProgress += count;
+  else if (CANCELLED.includes(state)) {
+    counts.cancelled += count;
+    return;
+  } else return;
+  counts.total += count;
+}
+
 export function checkCounts(node) {
   const rollup = node.commits?.nodes?.[0]?.commit?.statusCheckRollup;
   const contexts = rollup?.contexts;
   const counts = { total: 0, passed: 0, failed: 0, inProgress: 0, cancelled: 0, rollup: rollup?.state ?? null };
-  for (const { state, count } of [...(contexts?.checkRunCountsByState ?? []), ...(contexts?.statusContextCountsByState ?? [])]) {
-    if (!count) continue;
-    if (PASSED.includes(state)) counts.passed += count;
-    else if (FAILED.includes(state)) counts.failed += count;
-    else if (RUNNING.includes(state)) counts.inProgress += count;
-    else if (CANCELLED.includes(state)) {
-      counts.cancelled += count;
-      continue;
-    } else continue;
-    counts.total += count;
-  }
+  for (const { state, count } of [...(contexts?.checkRunCountsByState ?? []), ...(contexts?.statusContextCountsByState ?? [])]) addToCounts(counts, state, count);
   return counts;
+}
+
+function checkRow(context) {
+  if (context.__typename === "CheckRun") {
+    return { name: context.name, state: context.status === "COMPLETED" ? context.conclusion ?? "COMPLETED" : context.status, url: context.detailsUrl, startedAt: context.startedAt ?? null, required: context.isRequired };
+  }
+  return { name: context.context, state: context.state, url: context.targetUrl, startedAt: null, required: context.isRequired };
+}
+
+const startedTime = (row) => (row.startedAt ? Date.parse(row.startedAt) : Infinity);
+
+function latestPerName(rows) {
+  const latest = new Map();
+  for (const row of rows) {
+    const kept = latest.get(row.name);
+    if (!kept || startedTime(row) >= startedTime(kept)) latest.set(row.name, row);
+  }
+  return [...latest.values()];
+}
+
+async function fetchCheckRows(repo, number) {
+  const [owner, name] = repo.split("/");
+  const rows = [];
+  let after = null;
+  for (let page = 0; page < CHECK_PAGES; page++) {
+    const data = await graphql(CHECKS_QUERY, { owner, name, number, after });
+    const contexts = data.repository?.pullRequest?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+    rows.push(...(contexts?.nodes ?? []).map(checkRow));
+    if (!contexts?.pageInfo?.hasNextPage) break;
+    after = contexts.pageInfo.endCursor;
+  }
+  return latestPerName(rows);
 }
 
 function visualReview(node) {
@@ -221,6 +276,7 @@ export function statusPill(pr) {
   if (c.failed > 0 && pr.mergeState !== "UNSTABLE") return { label: `${c.failed}/${c.total} failing`, tone: "bad" };
   if (c.inProgress > 0) return { label: `${c.inProgress}/${c.total} running`, tone: "run" };
   if (c.failed > 0) return { label: `${c.failed} non-required`, tone: "warn" };
+  if (pr.ownerApproval) return { label: "Owner approval", tone: "warn" };
   if (pr.mergeState === "BEHIND") return { label: "Behind", tone: "warn" };
   if (pr.mergeState === "BLOCKED") return pr.reviewDecision === "APPROVED" ? { label: "Protected", tone: "muted" } : { label: "Review", tone: "warn" };
   if (pr.mergeState === "UNKNOWN" && c.total === 0) return { label: "—", tone: "dim" };
@@ -228,18 +284,21 @@ export function statusPill(pr) {
 }
 
 export function needsReview(pr) {
-  return !pr.isDraft && pr.reviewDecision === "REVIEW_REQUIRED";
+  return !pr.isDraft && (pr.reviewDecision === "REVIEW_REQUIRED" || Boolean(pr.ownerApproval));
 }
 
 export function readyToMerge(pr) {
-  if (pr.isDraft || pr.queue?.active || pr.stackDepth) return false;
+  if (pr.isDraft || pr.queue?.active || pr.stackDepth || pr.ownerApproval) return false;
   if (pr.checks.inProgress > 0 || pr.reviewDecision === "REVIEW_REQUIRED") return false;
   if (pr.mergeable === "CONFLICTING" || pr.reviewDecision === "CHANGES_REQUESTED") return false;
   return ["CLEAN", "UNSTABLE", "HAS_HOOKS", "BLOCKED", "UNKNOWN"].includes(pr.mergeState) && !(pr.checks.failed > 0 && pr.mergeState !== "UNSTABLE");
 }
 
+const silentApproval = (review) => review.state === "APPROVED" && !review.body?.trim() && !review.comments?.totalCount;
+const countsAsNewReview = (review) => review.state !== "DISMISSED" && !silentApproval(review);
+
 function lastReviewByOthers(node, viewer) {
-  const times = (node.reviews?.nodes ?? []).filter((review) => review.submittedAt && review.author?.login !== viewer).map((review) => review.submittedAt);
+  const times = (node.reviews?.nodes ?? []).filter((review) => review.submittedAt && review.author?.login !== viewer && countsAsNewReview(review)).map((review) => review.submittedAt);
   return times.length ? times.sort().pop() : null;
 }
 
@@ -335,6 +394,25 @@ async function searchAll(query, q, maxPages) {
 }
 
 const STACK_CHECK = "stack-depth / Stack depth";
+export const OWNER_APPROVAL_CHECK = "Owner approval";
+const AWAITING_OWNER = ["FAILURE", "ACTION_REQUIRED"];
+
+const awaitsOwner = (row) => row.name === OWNER_APPROVAL_CHECK && AWAITING_OWNER.includes(row.state);
+
+async function recountFailedChecks(prs) {
+  const queue = prs.filter((pr) => pr.checks.failed > 0);
+  const worker = async () => {
+    for (let pr = queue.shift(); pr; pr = queue.shift()) {
+      const rows = await fetchCheckRows(pr.repo, pr.number);
+      const ownerRow = rows.find(awaitsOwner);
+      const counts = { total: 0, passed: 0, failed: 0, inProgress: 0, cancelled: 0, rollup: pr.checks.rollup };
+      for (const row of rows) if (row !== ownerRow) addToCounts(counts, row.state, 1);
+      pr.checks = counts;
+      if (ownerRow) pr.ownerApproval = { url: ownerRow.url ?? null };
+    }
+  };
+  await Promise.all(Array.from({ length: CHECK_CONCURRENCY }, worker));
+}
 
 async function markStackDepth(prs, trunkRepo) {
   const lone = prs.filter((pr) => pr.repo === trunkRepo && pr.checks.failed === 1);
@@ -355,10 +433,9 @@ async function markStackDepth(prs, trunkRepo) {
   });
 }
 
-export async function fetchMyPrs(repos, watched, trunkRepo = null, trunk = null) {
-  const { viewer, nodes } = await searchAll(MY_PRS_QUERY, `is:pr is:open author:@me archived:false ${repoQualifier(repos)}`, 2);
-  const prs = nodes.map((node) => normalizePr(node, viewer));
-  const known = new Set(prs.map((pr) => `${pr.repo}#${pr.number}`));
+export async function fetchMyPrs(repos, watched, trunkRepo = null, trunk = null, previous = []) {
+  const { viewer, nodes } = await searchAll(MY_PRS_QUERY, `is:pr is:open author:@me archived:false ${repoQualifier(repos)}`, 4);
+  const known = new Set(nodes.map((node) => `${node.repository.nameWithOwner}#${node.number}`));
   const missing = watched.filter((key) => !known.has(key));
   if (missing.length) {
     const parts = missing.map((key, index) => {
@@ -367,10 +444,13 @@ export async function fetchMyPrs(repos, watched, trunkRepo = null, trunk = null)
       return `w${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${Number(number)}) { ...PrFields } }`;
     });
     const watchedData = await graphql(`query { ${parts.join("\n")} } ${PR_FIELDS}`);
-    for (const entry of Object.values(watchedData)) if (entry?.pullRequest) prs.push(normalizePr(entry.pullRequest, viewer));
+    for (const entry of Object.values(watchedData)) if (entry?.pullRequest) nodes.push(entry.pullRequest);
   }
+  await fillMergeStates(nodes, knownMergeStates(previous));
+  const prs = nodes.map((node) => normalizePr(node, viewer));
   const watchedSet = new Set(watched);
   for (const pr of prs) pr.watching = watchedSet.has(`${pr.repo}#${pr.number}`);
+  await recountFailedChecks(prs);
   if (trunkRepo) await markStackDepth(prs, trunkRepo);
   applyTrunk(prs, trunk);
   return { viewer, prs: attachStacks(prs) };
@@ -392,6 +472,31 @@ async function viewerTeams(orgs, login) {
     for (const team of teamCache.get(org)) teams.add(team);
   }
   return teams;
+}
+
+const memberCache = new Map();
+
+async function teammates(teams) {
+  const logins = new Set();
+  for (const team of teams) {
+    if (!memberCache.has(team)) {
+      const [org, slug] = team.split("/");
+      try {
+        const data = await graphql(TEAM_MEMBERS_QUERY, { org, slug });
+        memberCache.set(team, (data.organization?.team?.members?.nodes ?? []).map((member) => member.login.toLowerCase()));
+      } catch {
+        continue;
+      }
+    }
+    for (const login of memberCache.get(team)) logins.add(login);
+  }
+  return logins;
+}
+
+function authorScope(node, team) {
+  if (team.has(node.author?.login?.toLowerCase())) return "team";
+  if (isBot(node.author) || OUTSIDE.includes(node.authorAssociation)) return "outside";
+  return "member";
 }
 
 const OUTSIDE = ["CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "NONE"];
@@ -426,18 +531,15 @@ export function reviewPriority(pr, now) {
   if (pr.isDraft) {
     gate = "not_ready";
     marker = { label: "Draft", points: 0 };
-  } else if (pr.mergeable === "CONFLICTING" || pr.reviewDecision === "CHANGES_REQUESTED" || (pr.checks.failed > 0 && pr.mergeState !== "UNSTABLE")) {
+  } else if (pr.mergeable === "CONFLICTING" || pr.reviewDecision === "CHANGES_REQUESTED") {
     gate = "waiting_on_author";
-    marker = { label: pr.mergeable === "CONFLICTING" ? "Conflicts" : pr.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested" : "Checks failing", points: 0 };
+    marker = { label: pr.mergeable === "CONFLICTING" ? "Conflicts" : "Changes requested", points: 0 };
   } else if (descendants > 0 || pr.queued || (pr.autoMerge && pr.reviewDecision === "REVIEW_REQUIRED")) {
     gate = "blocking_others";
     if (descendants > 0) marker = { label: `Unblocks others ${descendants}`, points: Math.min(4 * descendants, 12) };
     else marker = { label: pr.queued ? "In merge queue" : "Auto-merge on", points: 0 };
   }
   if (marker?.points) terms.push(marker);
-  const c = pr.checks;
-  if (c.total > 0 && c.failed === 0 && c.inProgress === 0) terms.push({ label: "All checks green", points: 8 });
-  if (c.inProgress > 0) terms.push({ label: "Checks running", points: -4 });
   if (pr.reviewDecision === "APPROVED") terms.push({ label: "Last approval", points: 10 });
   if (pr.via.direct) terms.push({ label: "Asked directly", points: 8 });
   if (pr.threads.human - pr.threads.mine > 0) terms.push({ label: "Author replying", points: -6 });
@@ -462,13 +564,59 @@ export function comparePriority(a, b) {
   return b.priority.rank - a.priority.rank || b.priority.score - a.priority.score || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number;
 }
 
-export async function fetchReviews(repos, trunk = null) {
-  const { viewer, nodes } = await searchAll(REVIEWS_QUERY, `is:pr is:open review-requested:@me archived:false ${repoQualifier(repos)}`, 2);
+function reviewerCounts(node, author) {
+  const approvers = new Set();
+  const counts = { humanApproved: 0, botApproved: 0, humanReviewed: 0, botReviewed: 0 };
+  for (const review of node.latestOpinionatedReviews?.nodes ?? []) {
+    if (review.state !== "APPROVED" || !review.author) continue;
+    approvers.add(review.author.login);
+    if (isBot(review.author)) counts.botApproved++;
+    else counts.humanApproved++;
+  }
+  const reviewers = new Map();
+  for (const review of node.reviews?.nodes ?? []) {
+    if (!review.submittedAt) continue;
+    const login = review.author?.login;
+    if (login && login !== author && !approvers.has(login)) reviewers.set(login, review.author);
+  }
+  for (const reviewer of reviewers.values()) {
+    if (isBot(reviewer)) counts.botReviewed++;
+    else counts.humanReviewed++;
+  }
+  return counts;
+}
+
+function knownMergeStates(prs) {
+  return new Map((prs ?? []).map((pr) => [`${pr.repo}#${pr.number}`, pr.mergeState]));
+}
+
+async function fillMergeStates(nodes, known) {
+  const queue = [...nodes];
+  const worker = async () => {
+    for (let node = queue.shift(); node; node = queue.shift()) {
+      const [owner, name] = node.repository.nameWithOwner.split("/");
+      try {
+        const data = await graphql(MERGE_STATE_QUERY, { owner, name, number: node.number });
+        node.mergeStateStatus = data.repository?.pullRequest?.mergeStateStatus ?? null;
+      } catch (error) {
+        if (error instanceof RateLimited) throw error;
+        node.mergeStateStatus = known.get(`${node.repository.nameWithOwner}#${node.number}`) ?? null;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: MERGE_STATE_CONCURRENCY }, worker));
+}
+
+export async function fetchReviews(repos, trunk = null, previous = []) {
+  const { viewer, nodes } = await searchAll(REVIEWS_QUERY, `is:pr is:open review-requested:@me archived:false ${repoQualifier(repos)}`, 4);
   const orgs = [...new Set(nodes.map((node) => node.repository.nameWithOwner.split("/")[0]))];
-  const teams = await viewerTeams(orgs, viewer);
+  const [teams] = await Promise.all([viewerTeams(orgs, viewer), fillMergeStates(nodes.filter((node) => !node.isDraft), knownMergeStates(previous))]);
+  const team = await teammates(teams);
   const now = Date.now();
-  return nodes.map((node) => {
-    const [pr] = applyTrunk([normalizePr(node, viewer)], trunk);
+  const prs = nodes.map((node) => normalizePr(node, viewer));
+  await recountFailedChecks(prs);
+  return nodes.map((node, index) => {
+    const [pr] = applyTrunk([prs[index]], trunk);
     const requested = (node.reviewRequests?.nodes ?? []).map((request) => request.requestedReviewer).filter(Boolean);
     const direct = requested.some((reviewer) => reviewer.__typename === "User" && reviewer.login?.toLowerCase() === viewer.toLowerCase());
     const viaTeams = requested.filter((reviewer) => reviewer.__typename === "Team" && teams.has(reviewer.combinedSlug)).map((reviewer) => reviewer.combinedSlug);
@@ -476,12 +624,14 @@ export async function fetchReviews(repos, trunk = null) {
     for (const thread of node.reviewThreads?.nodes ?? []) if (!thread.isResolved && thread.comments?.nodes?.[0]?.author?.login === viewer) mine++;
     Object.assign(pr, {
       authorAssociation: node.authorAssociation,
+      authorScope: authorScope(node, team),
       viewerLatestReview: node.viewerLatestReview?.state ?? null,
       requestedAt: node.timelineItems?.nodes?.[0]?.createdAt ?? null,
       via: { direct, teams: viaTeams },
       stackSize: node.stack?.size ?? 1,
       stackPosition: node.stackEntry?.position ?? null,
       queued: Boolean(node.mergeQueueEntry) || Boolean(pr.queue?.active),
+      reviewers: reviewerCounts(node, pr.author),
     });
     pr.threads.mine = mine;
     pr.priority = reviewPriority(pr, now);
@@ -494,21 +644,17 @@ export async function fetchDetail(pr) {
   let after = null;
   let detail = null;
   const checks = [];
-  for (let page = 0; page < 6; page++) {
+  for (let page = 0; page < CHECK_PAGES; page++) {
     const data = await graphql(DETAIL_QUERY, { owner, name, number: pr.number, after });
     const node = data.repository.pullRequest;
     detail ??= node;
     const contexts = node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
-    for (const check of contexts?.nodes ?? []) {
-      if (check.__typename === "CheckRun") {
-        checks.push({ name: check.name, state: check.status === "COMPLETED" ? check.conclusion ?? "COMPLETED" : check.status, url: check.detailsUrl, required: check.isRequired });
-      } else {
-        checks.push({ name: check.context, state: check.state, url: check.targetUrl, required: check.isRequired });
-      }
-    }
+    checks.push(...(contexts?.nodes ?? []).map(checkRow));
     if (!contexts?.pageInfo?.hasNextPage) break;
     after = contexts.pageInfo.endCursor;
   }
+  const latest = latestPerName(checks);
+  const ownerCheck = latest.find(awaitsOwner);
   const bucket = (state) => (PASSED.includes(state) ? "passed" : FAILED.includes(state) ? "failed" : CANCELLED.includes(state) ? "cancelled" : "running");
   return {
     body: detail?.body ?? "",
@@ -524,7 +670,8 @@ export async function fetchDetail(pr) {
       isBot: isBot(thread.comments?.nodes?.[0]?.author),
       comments: (thread.comments?.nodes ?? []).map((comment) => ({ id: comment.id, author: comment.author?.login ?? "ghost", isBot: isBot(comment.author), body: comment.body, createdAt: comment.createdAt, url: comment.url })),
     })),
-    checks: checks.map((check) => ({ ...check, bucket: bucket(check.state) })).sort((a, b) => ["failed", "running", "passed"].indexOf(a.bucket) - ["failed", "running", "passed"].indexOf(b.bucket) || a.name.localeCompare(b.name)),
+    ownerApproval: ownerCheck ? { url: ownerCheck.url ?? null } : null,
+    checks: latest.filter((check) => check !== ownerCheck).map((check) => ({ ...check, bucket: bucket(check.state) })).sort((a, b) => ["failed", "running", "passed"].indexOf(a.bucket) - ["failed", "running", "passed"].indexOf(b.bucket) || a.name.localeCompare(b.name)),
   };
 }
 

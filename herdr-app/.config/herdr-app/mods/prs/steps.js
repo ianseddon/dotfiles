@@ -15,6 +15,7 @@ export function blocker(pr) {
   if (pr.stackDepth) return { icon: "stack", tone: "warn", label: pr.stackDepth.checked ? "Stack too deep" : "Stack depth not checked", url: pr.stackDepth.url, tip: pr.stackDepth.detail || "Open the stack depth check" };
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { icon: "changes", tone: "bad", label: "Changes requested" };
   if (pr.checks.inProgress) return { icon: "spinner", spin: true, tone: "run", label: `CI ${pr.checks.passed}/${pr.checks.total}` };
+  if (pr.ownerApproval) return { icon: "waiting", tone: "warn", label: "Needs owner approval", url: pr.ownerApproval.url, tip: "Open the owner approval check" };
   if (pr.reviewDecision === "REVIEW_REQUIRED") return { icon: "waiting", tone: "warn", label: "Needs review" };
   return null;
 }

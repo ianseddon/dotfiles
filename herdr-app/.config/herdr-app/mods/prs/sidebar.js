@@ -28,8 +28,24 @@ export function stat(t, iconName, text, toneName = "dim") {
   return h_flex().gap(3).flex_none().items_center().child(icon(t, iconName, toneName, 11)).child(div().text_size(TEXT.meta).text_color(tone(t, toneName)).child(text));
 }
 
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+function tipStat(t, iconName, count, toneName, tip) {
+  return h_flex().gap(3).flex_none().items_center().tooltip(tip).child(icon(t, iconName, toneName, 11)).child(div().text_size(TEXT.meta).text_color(tone(t, toneName)).child(String(count)));
+}
+
 function botApprovalStat(t, count) {
-  return h_flex().gap(3).flex_none().items_center().tooltip(`Approved by ${count} bot${count === 1 ? "" : "s"}`).child(icon(t, "bot-approved", "ok", 11)).child(div().text_size(TEXT.meta).text_color(tone(t, "ok")).child(String(count)));
+  return tipStat(t, "bot-approved", count, "ok", `Approved by ${plural(count, "bot")}`);
+}
+
+function reviewerStats(t, reviewers) {
+  if (!reviewers) return [];
+  return [
+    reviewers.humanApproved > 0 && tipStat(t, "approved", reviewers.humanApproved, "ok", `Approved by ${plural(reviewers.humanApproved, "person", "people")}`),
+    reviewers.botApproved > 0 && botApprovalStat(t, reviewers.botApproved),
+    reviewers.humanReviewed > 0 && tipStat(t, "comment", reviewers.humanReviewed, "warn", `Reviewed without approving by ${plural(reviewers.humanReviewed, "person", "people")}`),
+    reviewers.botReviewed > 0 && tipStat(t, "bot", reviewers.botReviewed, "dim", `Reviewed by ${plural(reviewers.botReviewed, "bot")}`),
+  ].filter(Boolean);
 }
 
 export function progressBar(t, run) {
@@ -181,10 +197,11 @@ export function rowButtons(view, t, pr, { scope, next, entry, group, plain = fal
   return buttons;
 }
 
-export function statusLine(view, t, pr, { scope = "mine", group = null, buttons = true, number = null } = {}) {
+export function statusLine(view, t, pr, { scope = "mine", group = null, buttons = true, number = null, priorityChip = true } = {}) {
   const { next, entry } = scope === "mine" ? nextFor(view, pr, group) : { next: null, entry: null };
-  const ci = pr.checks.failed ? stat(t, "fail", `${pr.checks.passed}/${pr.checks.total}`, "bad") : null;
-  const priority = scope !== "mine" ? priorityBadge(t, pr) : null;
+  const reviewing = scope !== "mine";
+  const ci = !reviewing && pr.checks.failed ? stat(t, "fail", `${pr.checks.passed}/${pr.checks.total}`, "bad") : null;
+  const priority = scope !== "mine" && priorityChip ? priorityBadge(t, pr) : null;
   return h_flex()
     .gap(7)
     .items_center()
@@ -194,10 +211,11 @@ export function statusLine(view, t, pr, { scope = "mine", group = null, buttons 
     .when(Boolean(priority), (el) => el.child(priority))
     .when(scope !== "mine", (el) => el.child(div().min_w(0).flex_shrink_1().truncate().text_size(TEXT.meta).text_color(t.dim).child(`@${pr.author} · ${ago(pr.createdAt)}`)))
     .when(Boolean(ci), (el) => el.child(ci))
-    .when(pr.approvals - (pr.botApprovals ?? 0) > 0, (el) => el.child(stat(t, "approved", String(pr.approvals - (pr.botApprovals ?? 0)), "ok")))
-    .when(pr.botApprovals > 0, (el) => el.child(botApprovalStat(t, pr.botApprovals)))
-    .when(pr.threads.human > 0, (el) => el.child(stat(t, "comment", String(pr.threads.human), "warn")))
-    .when(pr.threads.bot > 0, (el) => el.child(stat(t, "bot", String(pr.threads.bot), "dim")))
+    .when(reviewing, (el) => el.children(reviewerStats(t, pr.reviewers)))
+    .when(!reviewing && pr.approvals - (pr.botApprovals ?? 0) > 0, (el) => el.child(stat(t, "approved", String(pr.approvals - (pr.botApprovals ?? 0)), "ok")))
+    .when(!reviewing && pr.botApprovals > 0, (el) => el.child(botApprovalStat(t, pr.botApprovals)))
+    .when(!reviewing && pr.threads.human > 0, (el) => el.child(stat(t, "comment", String(pr.threads.human), "warn")))
+    .when(!reviewing && pr.threads.bot > 0, (el) => el.child(stat(t, "bot", String(pr.threads.bot), "dim")))
     .when(Boolean(pr.watching && !pr.mine), (el) => el.child(stat(t, "eye", "watching", "info")))
     .children(workChips(t, pr))
     .when(buttons, (el) => el.child(div().flex_1()).children(rowButtons(view, t, pr, { scope, next, entry, group, plain: true })));
@@ -205,7 +223,7 @@ export function statusLine(view, t, pr, { scope = "mine", group = null, buttons 
 
 export function prIcon(view, t, pr, { scope = "mine", group = null } = {}) {
   const next = scope === "mine" ? nextFor(view, pr, group).next : null;
-  return icon(t, next?.icon ?? (pr.isDraft ? "pr-draft" : "pr"), next?.tone ?? "muted", 13, Boolean(next?.spin));
+  return icon(t, next?.icon ?? (pr.isDraft ? "pr-draft" : "pr"), next?.tone ?? (pr.isDraft ? "dim" : "ok"), 13, Boolean(next?.spin));
 }
 
 export function progressLine(view, t, pr, group) {
@@ -266,8 +284,8 @@ function prRow(view, t, pr, { depth = 0, group = null, scope = "mine", quiet = f
         .when(view.isBusy(pr), (el) => el.child(icon(t, "spinner", "dim", 11, true)))
         .when(view.hovered === id, (el) => el.child(linkIcons(view, t, id, pr))),
     )
-    .child(div().pl(19).child(gateStrip(t, id, gatesFor(view, pr, group, scope))))
-    .child(div().pl(19).child(statusLine(view, t, pr, { scope, group, number: `${showRepo ? pr.repo.split("/")[1] : ""}#${pr.number}` })))
+    .when(scope === "mine", (el) => el.child(div().pl(19).child(gateStrip(t, id, gatesFor(view, pr, group, scope)))))
+    .child(div().pl(19).child(statusLine(view, t, pr, { scope, group, number: `${showRepo ? pr.repo.split("/")[1] : ""}#${pr.number}`, priorityChip: false })))
     .when(Boolean(progress), (el) => el.child(div().pl(19).child(progress)));
 }
 
@@ -358,18 +376,24 @@ export function sidebarMine(view, t) {
   return rows;
 }
 
+export const AUTHOR_SECTIONS = [
+  { scope: "team", label: "My team" },
+  { scope: "member", label: "Org members" },
+  { scope: "outside", label: "External" },
+];
+
 export function sidebarReviews(view, t) {
   if (!view.reviews) return [view.placeholder(t, view.reviewsError, "Loading review requests…")];
   const { visible, hidden } = view.reviewsVisible();
   const ready = visible.filter((pr) => !pr.isDraft);
-  const direct = ready.filter((pr) => pr.via.direct).sort(comparePriority);
-  const teams = ready.filter((pr) => !pr.via.direct).sort(comparePriority);
   const drafts = visible.filter((pr) => pr.isDraft).sort(comparePriority);
-  const rows = [];
-  rows.push(foldHeader(view, t, "review:direct", "Requested from you", direct.length));
-  if (!view.folded.has("review:direct")) rows.push(...(direct.length ? direct.map((pr) => prRow(view, t, pr, { scope: "reviews" })) : [view.placeholder(t, null, "Nothing asks you directly.")]));
-  rows.push(foldHeader(view, t, "review:teams", "Your teams", teams.length));
-  if (!view.folded.has("review:teams")) rows.push(...teams.map((pr) => prRow(view, t, pr, { scope: "reviews" })));
+  const rows = ready.length ? [] : [view.placeholder(t, null, "No PRs waiting on your review.")];
+  for (const { scope, label } of AUTHOR_SECTIONS) {
+    const prs = ready.filter((pr) => (pr.authorScope ?? "member") === scope);
+    if (!prs.length) continue;
+    rows.push(foldHeader(view, t, `review:${scope}`, label, prs.length));
+    if (!view.folded.has(`review:${scope}`)) rows.push(...prs.map((pr) => prRow(view, t, pr, { scope: "reviews" })));
+  }
   if (drafts.length) {
     rows.push(foldHeader(view, t, "review:drafts", "Drafts", drafts.length));
     if (!view.isFolded("review:drafts")) rows.push(...drafts.map((pr) => prRow(view, t, pr, { scope: "reviews" })));

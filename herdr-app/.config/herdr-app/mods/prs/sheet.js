@@ -165,7 +165,8 @@ export function readiness(pr, detail, { queueBased = false } = {}) {
   const humanThreads = openThreads - botThreads;
   const conflicting = pr.mergeable === "CONFLICTING" || pr.mergeState === "DIRTY";
   const behind = pr.mergeState === "BEHIND";
-  const decision = pr.reviewDecision;
+  const ownerApproval = detail ? detail.ownerApproval : pr.ownerApproval;
+  const decision = ownerApproval && pr.reviewDecision !== "CHANGES_REQUESTED" ? "REVIEW_REQUIRED" : pr.reviewDecision;
   const failedRows = checks ? groupChecks(checks).flatMap((group) => group.rows).filter((row) => row.bucket === "failed") : [];
 
   const checksGate = tally.failed
@@ -180,11 +181,13 @@ export function readiness(pr, detail, { queueBased = false } = {}) {
       ? { state: "bad", sub: "Changes requested" }
       : decision === "APPROVED"
         ? { state: "ok", sub: approvalText(Math.max(approvals, 1)) }
-        : decision === "REVIEW_REQUIRED"
-          ? { state: "warn", sub: approvals ? `${approvalText(approvals)}, needs more` : "Waiting" }
-          : approvals
-            ? { state: "ok", sub: approvalText(approvals) }
-            : { state: "idle", sub: "Not required" };
+        : ownerApproval
+          ? { state: "warn", sub: approvals ? `${approvalText(approvals)}, needs an owner` : "Needs an owner" }
+          : decision === "REVIEW_REQUIRED"
+            ? { state: "warn", sub: approvals ? `${approvalText(approvals)}, needs more` : "Waiting" }
+            : approvals
+              ? { state: "ok", sub: approvalText(approvals) }
+              : { state: "idle", sub: "Not required" };
   const threadsGate = humanThreads
     ? { state: "warn", sub: botThreads ? `${humanThreads} open, ${botThreads} bot` : `${humanThreads} open` }
     : botThreads
@@ -220,10 +223,10 @@ export function readiness(pr, detail, { queueBased = false } = {}) {
     { id: "conflicts", label: "Conflicts", ...conflictsGate },
     lastGate,
   ];
-  return { gates, tally, approvals, botApprovals, openThreads, reviewers, verdict: verdictFor({ pr, tally, approvals, openThreads, botThreads, conflicting, behind, decision, failedRows, queueBased, othersClear }) };
+  return { gates, tally, approvals, botApprovals, openThreads, reviewers, verdict: verdictFor({ pr, tally, approvals, openThreads, botThreads, conflicting, behind, decision, ownerApproval, failedRows, queueBased, othersClear }) };
 }
 
-function verdictFor({ pr, tally, approvals, openThreads, botThreads, conflicting, behind, decision, failedRows, queueBased, othersClear }) {
+function verdictFor({ pr, tally, approvals, openThreads, botThreads, conflicting, behind, decision, ownerApproval, failedRows, queueBased, othersClear }) {
   const mine = Boolean(pr.mine);
   const queue = pr.queue;
   const who = QUEUE_PROVIDER[queue?.provider] ?? "The queue";
@@ -246,6 +249,7 @@ function verdictFor({ pr, tally, approvals, openThreads, botThreads, conflicting
     const detail = !reviewed ? "Waiting on CI and a review." : queueBased ? `${approvals ? "Approved and conflict-free" : "Conflict-free"}. Ready to queue.` : "Waiting on CI. Nothing needs you.";
     return { title: "Checks are running", detail, tone: "run", primary: mine && reviewed && queueBased ? "merge" : !mine && !reviewed ? "review" : null };
   }
+  if (ownerApproval) return mine ? { title: "Waiting on an owner", detail: "Checks are green. It needs approval from a code owner.", tone: "warn", primary: null } : { title: "Needs an owner's review", detail: "Checks are green. It needs approval from a code owner.", tone: "warn", primary: "review" };
   if (decision === "REVIEW_REQUIRED") return mine ? { title: "Waiting on review", detail: `Checks are green. ${approvals ? "It needs another approval." : "No approval yet."}`, tone: "warn", primary: null } : { title: "Needs a review", detail: `Checks are green. ${approvals ? "It needs another approval." : "No approval yet."}`, tone: "warn", primary: "review" };
   if (behind) return { title: "Behind the base branch", detail: mine ? "Update the branch before merging." : "The author needs to update the branch.", tone: "warn", primary: mine ? "updateBranch" : null };
   if (!queueBased && pr.mergeState === "BLOCKED" && othersClear) return { title: "Blocked by GitHub", detail: "Branch protection is holding it.", tone: "warn", primary: null };

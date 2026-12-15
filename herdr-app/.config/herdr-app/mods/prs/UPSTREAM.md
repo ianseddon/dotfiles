@@ -1,6 +1,6 @@
 # prs (vendored)
 
-The PR panel from [PostHog/herdr](https://github.com/PostHog/herdr/tree/ede2774/pull-requests), at commit `ede2774`. It is licensed under MIT (`LICENSE`). Upstream's README and RECIPE describe what the panel does.
+The PR panel from [PostHog/herdr](https://github.com/PostHog/herdr/tree/5635746/pull-requests), at commit `5635746`. It is licensed under MIT (`LICENSE`). Upstream's README and RECIPE describe what the panel does.
 
 The `Pull-Requests` layout (`layouts/Pull-Requests.json`) shows it in the sidebar and in a drawer beside the panes.
 
@@ -22,7 +22,7 @@ Each patched place in the code starts with a `Local patch (Ian's dotfiles)` comm
 - **pi instead of Claude Code** (`claude.js`, `runner.js`, `runner.sh`, `automation.js`, `sidebar.js`, `main.js`, `config.js`): every agent the panel starts or looks for is pi, and labels say pi. Names such as `openClaude` are kept so upstream diffs stay small. Agents on someone else's PR run with `--no-approve`, so the PR's own `.pi` files are never trusted.
 - **worktrunk** (`runner.js`): a PR's worktree comes from `wt switch pr:<n>`, not `git worktree add`.
 - **One clone per repository** (`runner.js`): a repository's checkout is looked for where ghq puts it, `~/src/github.com/<owner>/<repo>`, first, and cloned there when missing, instead of under `~/.herdr-prs/repos`.
-- **One fix policy** (`runner.js`, `agents.js`, `main.js`): fixes go through the `pr-fix` hc template from the `herdr-core` package, the same one the work board dispatches.
+- **One fix policy** (`runner.js`, `agents.js`, `main.js`): fixes go through the `pr-fix` hc template from the `herdr-core` package, the same one the work board dispatches. Upstream's fix prompt in `agents.js` is replaced, so its rules (such as when the fix session replies on GitHub) come from the template, not from upstream.
 - **Review-requested queue** (`main.js`): the `prs.review-requested` command starts an agent review of every PR waiting on Ian's review that has none on its current head.
 - **Agent reviews run the `pr-review` template** (`runner.sh`, `agents.js`, `main.js`, `config.js`): upstream's lenses and judge are gone. `runner.sh` prepares the PR head and its diff, starts the template from the `herdr-core` package as an interactive pi in hc, and waits for it. The template reviews the PR on five axes, adds the `ian-reviewer` skill's lens and drafts every finding's comment in Ian's voice. The Findings tab shows each finding's category and its sources (`review`, `ian`). The lens and judge model settings are removed, since the template's command sets the model.
 - **Posting** (`actions.js`, `main.js`, `agents.js`): Post to PR runs the `ian-reviewer` skill's `post-review` script with the template's review body and one comment per finding. The script anchors each comment on its line or file and refuses the review, saying why, when it can't. Upstream built the request from mixed `gh api -f`/`-F` fields, which gh reorders, so a review with two or more inline comments failed and fell back to a list with `path:line` in the review body.
@@ -35,7 +35,7 @@ Each patched place in the code starts with a `Local patch (Ian's dotfiles)` comm
 
 ## Update
 
-Diff upstream's `pull-requests/` between `ede2774` and the new commit, carry the changes over, keep the patches above, and update the commit here. Then check the mod loads:
+Diff upstream's `pull-requests/` between `5635746` and the new commit, carry the changes over, keep the patches above, and update the commit here. Then check the mod loads:
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/prs

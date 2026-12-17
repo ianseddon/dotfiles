@@ -28,6 +28,33 @@
       "sourceUrl": "https://github.com/vercel-labs/agent-browser.git",
       "updatedAt": "2026-10-28T14:42:58.942Z"
     },
+    "babysit-pr": {
+      "installedAt": "2026-12-17T15:32:15Z",
+      "skillFolderHash": "0ca84e22a287f5e7e80800f45f1fbb1ae8621688",
+      "skillPath": "skills/babysit-pr/SKILL.md",
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/t3dotgg/tstack.git",
+      "updatedAt": "2026-12-17T15:32:16Z"
+    },
+    "catch-up": {
+      "installedAt": "2026-12-17T15:32:15Z",
+      "skillFolderHash": "eb913f41edd594e313908dfe787d76a0bc10082f",
+      "skillPath": "skills/catch-up/SKILL.md",
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/t3dotgg/tstack.git",
+      "updatedAt": "2026-12-17T15:32:16Z"
+    },
+    "council": {
+      "installedAt": "2026-12-17T15:32:15Z",
+      "skillFolderHash": "a1755cc3dd5552089d6f57e63bca1a884b0f4da1",
+      "skillPath": "skills/council/SKILL.md",
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/t3dotgg/tstack.git",
+      "updatedAt": "2026-12-17T15:32:16Z"
+    },
     "deslop": {
       "commit": "5d582810920fd044295af667442dd02d56c49444",
       "installedAt": "2026-12-10T18:32:57.348Z",

@@ -74,6 +74,15 @@
       "sourceUrl": "https://github.com/cli/cli.git",
       "updatedAt": "2026-12-01T15:08:09Z"
     },
+    "modernize": {
+      "installedAt": "2026-12-17T15:32:15Z",
+      "skillFolderHash": "270a6d4356e0150a81d595023b9f5a5951ced560",
+      "skillPath": "skills/modernize/SKILL.md",
+      "source": "t3dotgg/tstack",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/t3dotgg/tstack.git",
+      "updatedAt": "2026-12-17T15:32:16Z"
+    },
     "tuicr": {
       "installedAt": "2026-10-02T16:29:55.659Z",
       "skillFolderHash": "0034f4b0686e5856ab7950653f5b517bbde99a03",

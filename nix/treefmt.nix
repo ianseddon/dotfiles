@@ -5,6 +5,7 @@ let
   shellScripts = [
     ".githooks/*"
     "theme/.config/theme/hooks/*"
+    "system/greetd/install"
     "pi/.local/bin/pstack-pi"
     "borgmatic/.local/bin/backup-system"
     "gh-dash/.config/gh-dash/bin/*"

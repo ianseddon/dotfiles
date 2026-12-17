@@ -9,6 +9,24 @@ require("monitors")
 require("input")
 require("bindings")
 require("looknfeel")
-require("theme") -- after looknfeel: the theme's colours win
+
+-- Machine-specific GPU routing, monitors, SSH agent, and laptop keys live in
+-- hosts/<hostname>.lua when present.
+local f = io.open("/etc/hostname", "r")
+local host = f and f:read("*l")
+if f then
+    f:close()
+end
+if host then
+    host = host:match("^%s*(.-)%s*$")
+    if host ~= "" then
+        local ok, err = pcall(require, "hosts." .. host)
+        if not ok and not tostring(err):match("module 'hosts%." .. host:gsub("%-", "%%-") .. "' not found") then
+            error(err)
+        end
+    end
+end
+
+require("theme") -- after looknfeel and host overrides: the theme's colours win
 require("autostart")
 require("windows")

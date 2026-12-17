@@ -15,8 +15,8 @@ import "palette.js" as Palette
 Singleton {
     id: root
 
-    // The greeter points this at its own copy of the palette.
-    property string palettePath: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/current/palette.json"
+    // The greeter sets THEME_PALETTE_PATH to its own copy of the palette.
+    property string palettePath: Quickshell.env("THEME_PALETTE_PATH") || ((Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/current/palette.json")
     property bool previewOpen: false
 
     property var palette: Palette.fallback()

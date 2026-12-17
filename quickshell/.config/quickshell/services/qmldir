@@ -3,3 +3,4 @@ singleton Health 1.0 Health.qml
 singleton Dictation 1.0 Dictation.qml
 singleton Audio 1.0 Audio.qml
 singleton Media 1.0 Media.qml
+singleton Battery 1.0 Battery.qml

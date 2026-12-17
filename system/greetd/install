@@ -1,0 +1,18 @@
+#!/bin/sh
+# Install greetd, its PAM stack, and a readable copy of the Quickshell greeter
+# into /etc/greetd (the greeter user cannot read $HOME).
+set -eu
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+target=${1:-${SUDO_USER:-$USER}}
+
+install -d -m 0755 /etc/greetd /etc/greetd/quickshell
+install -m 0644 "$repo/system/greetd/config.toml" /etc/greetd/config.toml
+install -m 0644 "$repo/system/greetd/hyprland.lua" /etc/greetd/hyprland.lua
+install -m 0644 "$repo/system/pam/greetd" /etc/pam.d/greetd
+install -d -o "$target" -g greeter -m 0750 /var/lib/greeter-theme
+
+rm -rf /etc/greetd/quickshell/greeter /etc/greetd/quickshell/theme
+cp -R "$repo/quickshell/.config/quickshell/greeter" /etc/greetd/quickshell/greeter
+cp -R "$repo/quickshell/.config/quickshell/theme" /etc/greetd/quickshell/theme
+chmod -R a+rX /etc/greetd/quickshell

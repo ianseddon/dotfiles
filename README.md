@@ -3,7 +3,7 @@
 Dotfiles for three Arch machines, deployed with [GNU Stow](https://www.gnu.org/software/stow/):
 
 - **Desktop:** the Hyprland workstation. `XDG_CONFIG_HOME` is set (uwsm).
-- **Laptop:** the Arch laptop (ROG Zephyrus G14). Uses the shared development profile and CLI config; Arch keeps the system Docker daemon, hardware tooling, desktop session, and GUI apps.
+- **Laptop:** the Arch laptop (ROG Zephyrus G14). Runs the same Hyprland, Quickshell, and CLI setup with host-specific GPU, monitor, and laptop key overrides (`hyprland/.config/hypr/hosts/arch-g14.lua`). Arch keeps the system Docker daemon, ASUS/hardware tooling, desktop session, and GUI apps.
 - **M75q:** the headless development host on the tailnet, reached over Tailscale SSH and Herdr. `XDG_CONFIG_HOME` is unset. It is a tagged Tailscale node (`tag:server`), so it has no personal owner: the tailnet policy has to let your devices reach `tag:server`.
 
 All three run the same development tools from one Nix flake and the same agent, review, and shell config from the Stow packages here. What only one machine needs is in its own place: `nix/hosts/<name>.nix` for packages, the `m75q` package for the M75q's units.
@@ -25,15 +25,15 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `herdr-app` | The Herdr app's work-board layout, its mods, and keys (see [Herdr](#herdr)) | ✓ | ✓ | |
 | `herdr-core` | Agent templates for `hc run` (`pr-fix` and `pr-modernize`, which the work board dispatches, and the PR panel's `pr-review` and `pr-conflicts`) | ✓ | ✓ | ✓ |
 | `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | | ✓ |
-| `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session | ✓ | | |
-| `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | | |
-| `quickshell` | The desktop shell (see [Shell](#shell)) | ✓ | | |
-| `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | | |
+| `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session (`hyprland/.config/hypr/hosts/<hostname>.lua` holds per-machine GPU, display, and laptop overrides) | ✓ | ✓ | |
+| `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | ✓ | |
+| `quickshell` | The desktop shell and greetd greeter (see [Shell](#shell)) | ✓ | ✓ | |
+| `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | ✓ | |
 | `proton-pass` | SSH agent serving keys from Proton Pass | ✓ | | |
 | `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | | |
 | `commitizen` | Commit message conventions | ✓ | ✓ | ✓ |
 
-`ly`, `pam` and `pacman` are system files, installed into `/etc` by hand rather than stowed; `i3` is the retired X11 session, kept for reference. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
+`system/` (`greetd`, `pam`, and `pacman`) holds system files installed into `/etc` rather than stowed. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
 
 Packages whose app writes its own state next to the config are stowed with `--no-folding`, so only the tracked files are links and the directory stays real. `agents` and `gh` are stowed without it: their directories are links on purpose.
 
@@ -138,7 +138,7 @@ theme check                         # validate every theme without switching
 
 - **One source:** fontconfig's `monospace` and `sans-serif` aliases decide the fonts. Apps should ask for those generic names, not a named font.
 - **Icons:** `Symbols Nerd Font` supplies icons to fonts that have none.
-- **Packages:** the fonts come from pacman (desktop only):
+- **Packages:** the fonts come from pacman (Desktop and Laptop):
 
   ```bash
   # Defaults, icons, and coverage: Latin, emoji, Japanese, Chinese, Korean, and
@@ -163,10 +163,10 @@ theme check                         # validate every theme without switching
 
 hyprlock reads its colours each time it starts. bat, delta and the Tide prompt use the terminal's 16 colours, so they follow the theme through the terminal's palette.
 
-The login screen runs as the `greeter` user, which can't read `~`, so the greeter hook copies the palette to `/var/lib/greeter-theme`. Create that directory once:
+The login screen runs as the `greeter` user, which can't read `~`, so `system/greetd/install` copies the Quickshell greeter to `/etc/greetd/quickshell` and sets up `/var/lib/greeter-theme` (where the greeter hook copies the active palette):
 
 ```bash
-sudo install -d -o "$USER" -g greeter -m 0750 /var/lib/greeter-theme
+sudo ./system/greetd/install
 theme set "$(theme current)"
 ```
 
@@ -217,7 +217,7 @@ Known noise:
 [Vicinae](https://vicinae.com) is on trial as the launcher (`SUPER+SPACE`; Rofi remains on `SUPER+ALT+SPACE` until the trial ends). It comes from the AUR (`vicinae-bin`) and runs as its own user service, which launches apps through `uwsm app`.
 
 ```bash
-sudo install -m 0644 pacman/hooks/vicinae-no-capability.hook /etc/pacman.d/hooks/   # before installing
+sudo install -Dm 0644 system/pacman/hooks/vicinae-no-capability.hook /etc/pacman.d/hooks/vicinae-no-capability.hook   # before installing
 paru -S vicinae-bin
 stow --no-folding --target="$HOME" vicinae
 printf '{\n\t"imports": ["dotfiles.jsonc"]\n}\n' > ~/.config/vicinae/settings.json   # if it doesn't exist yet

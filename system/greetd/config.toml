@@ -1,0 +1,16 @@
+# Deploy with:
+#   sudo system/greetd/install
+#
+# Runs the Quickshell greeter inside a minimal Hyprland session, themed from
+# /var/lib/greeter-theme (updated by `theme set`), and launches Hyprland via UWSM.
+
+[terminal]
+vt = 1
+
+[general]
+# greetd launches the selected session explicitly via uwsm.
+source_profile = false
+
+[default_session]
+command = "start-hyprland -- --config /etc/greetd/hyprland.lua"
+user = "greeter"

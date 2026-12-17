@@ -5,10 +5,6 @@
 -- Refer to https://wiki.hypr.land/Configuring/Basics/Variables/
 
 hl.config({
-    cursor = {
-        no_hardware_cursors = true,
-    },
-
     general = {
         border_size = 2,
 

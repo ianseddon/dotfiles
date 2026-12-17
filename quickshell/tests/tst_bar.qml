@@ -200,4 +200,28 @@ TestCase {
         compare(Logic.dictationState('{"class": "transcribing"}'), "transcribing");
         compare(Logic.dictationState("garbage"), "unknown");
     }
+
+    function test_battery_levels() {
+        compare(Logic.batteryLevel(21, false, false), "normal");
+        compare(Logic.batteryLevel(20, false, false), "warning");
+        compare(Logic.batteryLevel(11, false, false), "warning");
+        compare(Logic.batteryLevel(10, false, false), "critical");
+        compare(Logic.batteryLevel(5, true, false), "normal");
+        compare(Logic.batteryLevel(5, false, true), "normal");
+    }
+
+    function test_battery_icons() {
+        compare(Logic.batteryIcon(40, true, false), "\u{f0084}");
+        compare(Logic.batteryIcon(100, false, true), "\u{f0079}");
+        compare(Logic.batteryIcon(96, false, false), "\u{f0079}");
+        compare(Logic.batteryIcon(8, false, false), "\u{f0083}");
+        compare(Logic.batteryIcon(50, false, false), "\u{f007e}");
+    }
+
+    function test_battery_duration() {
+        compare(Logic.batteryDuration(0), "");
+        compare(Logic.batteryDuration(1800), "30m");
+        compare(Logic.batteryDuration(3600), "1h");
+        compare(Logic.batteryDuration(8100), "2h 15m");
+    }
 }

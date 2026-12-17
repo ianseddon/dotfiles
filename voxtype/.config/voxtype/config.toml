@@ -1,5 +1,7 @@
-# Parakeet needs voxtype's ONNX build: `sudo voxtype setup onnx --enable`.
-# This CPU lacks AVX-512, so voxtype picks the CPU build (onnx-avx2), not CUDA.
+# Parakeet INT8 needs voxtype's ONNX build:
+#   VOXTYPE_VARIANTS=onnx-avx2 paru -S --rebuild voxtype-bin
+#   sudo voxtype setup onnx --enable
+# Both desktop and G14 CPUs lack AVX-512, so voxtype picks onnx-avx2.
 engine = "parakeet"
 
 state_file = "auto"

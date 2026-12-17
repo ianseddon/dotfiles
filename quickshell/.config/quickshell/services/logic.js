@@ -211,3 +211,40 @@ function dictationState(line) {
         return "unknown";
     }
 }
+
+// --- Battery --------------------------------------------------------------
+
+// "normal", "warning" (<= 20%) or "critical" (<= 10%) while discharging.
+function batteryLevel(percent, charging, full) {
+    if (charging || full)
+        return "normal";
+    if (percent <= 10)
+        return "critical";
+    if (percent <= 20)
+        return "warning";
+    return "normal";
+}
+
+// Material Design Icons from Symbols Nerd Font.
+function batteryIcon(percent, charging, full) {
+    if (charging)
+        return "\u{f0084}"; // battery-charging
+    if (full || percent >= 95)
+        return "\u{f0079}"; // battery
+    if (percent <= 10)
+        return "\u{f0083}"; // battery-alert
+    const step = Math.max(1, Math.min(9, Math.round(percent / 10)));
+    return String.fromCodePoint(0xf0079 + step); // battery-10 .. battery-90
+}
+
+// Human-readable remaining time from UPower seconds, or "" when unknown.
+function batteryDuration(seconds) {
+    if (!seconds || seconds <= 0)
+        return "";
+    const totalMinutes = Math.round(seconds / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0)
+        return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    return `${minutes}m`;
+}

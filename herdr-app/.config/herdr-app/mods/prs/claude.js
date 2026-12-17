@@ -51,8 +51,25 @@ const prTabNames = (pr) => [`PR ${prRef(pr)}`, `fix ${prRef(pr)}`, `review ${prR
 
 const isClaude = (agent) => agent.app === "pi";
 
-export function agentOnPr(pr) {
+// Local patch (Ian's dotfiles): read agents() once per render via agentsByTab()
+// instead of copying the full agents list across the FFI bridge for every PR row.
+export function agentsByTab() {
+  const map = new Map();
+  for (const agent of agents()) {
+    if (agent.tab_name && !map.has(agent.tab_name)) map.set(agent.tab_name, agent);
+  }
+  return map;
+}
+
+export function agentOnPr(pr, byTab = null) {
   const names = prTabNames(pr);
+  if (byTab) {
+    for (const name of names) {
+      const hit = byTab.get(name);
+      if (hit) return hit;
+    }
+    return null;
+  }
   return agents().find((agent) => names.includes(agent.tab_name)) ?? null;
 }
 

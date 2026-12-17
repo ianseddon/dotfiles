@@ -31,6 +31,7 @@ Each patched place in the code starts with a `Local patch (Ian's dotfiles)` comm
 - **Start pi in the PR's space** (`claude.js`, `agents.js`): "pi on this PR" and "Fix with pi" show existing work instead of starting pi only when pi is already on the PR. Upstream also stopped at a bare space on the PR's branch, which every worktrunk checkout has, so pi never started. pi now opens in that space, and a fix's `pr-fix` agent lands there through its labels.
 - **Linux** (`actions.js`): `xdg-open` and `wl-copy` replace macOS's `open` and `osascript`. `wl-copy`'s output goes to `/dev/null`: its background process otherwise holds `exec`'s pipes open, and the copy never returns.
 - **Stale busy marks** (`main.js`): an action a reload strands never clears its busy mark, so its PR spins for good. The leader drops marks older than 10 minutes at start.
+- **Per-render snapshots** (`main.js`, `sidebar.js`, `claude.js`, `steps.js`): `agents()`, `shared("prs.busy")`, `store().runs`, `hiddenReviews`, and `nextFor()` are cached once per `render()` pass instead of re-reading across the host bridge or recomputing per PR row, and `pullShared()` skips unchanged cache blobs via `prs.cache.seq`.
 - **Layout** (`layouts/Pull-Requests.json`): `spaces-wt`, `tabs-wt` and `menu-wt` replace `flat-spaces`, `tabs` and the stock terminal menu, and `pane-nav` replaces `resume-agents`.
 
 ## Update

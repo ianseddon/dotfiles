@@ -78,13 +78,30 @@ export function foldHeader(view, t, id, label, count, right) {
     .when(Boolean(right), (el) => el.child(right));
 }
 
-export function nextFor(view, pr, group) {
+// Local patch (Ian's dotfiles): cache nextFor() per (group, pr) during a single
+// render pass so splitByNeed, progressLine, prIcon, gatesFor and statusLine do
+// not recompute queueFor/descendantsOf/layerWaitingOn 6-7x per PR row.
+function computeNext(view, pr, group) {
   const trunk = view.trunk;
   const entry = queueFor(pr, group, trunk);
   let next = step(pr, entry, trunk);
   const waitingOn = next.ready && group && group.members.length > 1 ? layerWaitingOn(group, pr, trunk) : null;
   if (waitingOn) next = { icon: "hourglass", tone: "warn", label: `Waiting on #${waitingOn} below` };
   return { next, entry };
+}
+
+export function nextFor(view, pr, group) {
+  const cache = view._render?.next;
+  if (!cache) return computeNext(view, pr, group);
+  const key = group ?? null;
+  let byPr = cache.get(key);
+  if (!byPr) cache.set(key, (byPr = new Map()));
+  let hit = byPr.get(pr);
+  if (!hit) {
+    hit = computeNext(view, pr, group);
+    byPr.set(pr, hit);
+  }
+  return hit;
 }
 
 export function gatesFor(view, pr, group, scope = "mine") {
@@ -152,9 +169,12 @@ function agentGlyph(t, agent, size) {
 
 const reviewRunning = (pr) => Object.values(store().runs).some((run) => run.kind === "review" && run.status === "running" && run.repo === pr.repo && run.number === pr.number);
 
-function workChips(t, pr) {
+// Local patch (Ian's dotfiles): read per-render snapshots via view.agentOn()
+// and view.reviewRunning() instead of calling agents() and Object.values(store().runs)
+// per PR row.
+function workChips(view, t, pr) {
   const chips = [];
-  const agent = agentOnPr(pr);
+  const agent = view.agentOn ? view.agentOn(pr) : agentOnPr(pr);
   if (agent) {
     const look = AGENT_STATUS[agent.status] ?? AGENT_STATUS.idle;
     chips.push(div()
@@ -172,7 +192,7 @@ function workChips(t, pr) {
       .when(agent.status === "working", (el) => el.child(div().absolute().top(0).left(0).child(icon(t, "spinner", look.tone, 16, true))))
       .when(agent.status === "blocked" || agent.status === "done", (el) => el.child(div().absolute().right(-1).bottom(-1).size(6).rounded(3).border_1().border_color(t.chrome).bg(tone(t, look.tone)))));
   }
-  if (reviewRunning(pr)) {
+  if (view.reviewRunning ? view.reviewRunning(pr) : reviewRunning(pr)) {
     chips.push(h_flex()
       .id(`prs-reviewing-${pr.repo}-${pr.number}`)
       .gap(3)
@@ -193,7 +213,7 @@ export function rowButtons(view, t, pr, { scope, next, entry, group, plain = fal
   if (next.ready && (!group || group.members.length === 1) && !entry) buttons.push(actionButton(t, `prs-b-merge-${pr.number}`, "merged", mergesThroughQueue(pr) ? "Send to queue…" : "Merge…", () => view.act("merge", pr), "ok", { plain }));
   if (next.requeue) buttons.push(actionButton(t, `prs-b-again-${pr.number}`, "merged", mergesThroughQueue(pr) ? "Send to queue again…" : "Merge again…", () => view.act("merge", pr), "ok", { plain }));
   if (next.behind && pr.mine) buttons.push(actionButton(t, `prs-b-update-${pr.number}`, "refresh", "Update branch", () => view.act("updateBranch", pr), "info", { plain }));
-  if (fixable(pr) && !agentOnPr(pr)) buttons.push(actionButton(t, `prs-b-fix-${pr.number}`, "wrench", "Fix with pi", () => view.act("fix", pr), "merged", { plain }));
+  if (fixable(pr) && !(view.agentOn ? view.agentOn(pr) : agentOnPr(pr))) buttons.push(actionButton(t, `prs-b-fix-${pr.number}`, "wrench", "Fix with pi", () => view.act("fix", pr), "merged", { plain }));
   return buttons;
 }
 
@@ -217,7 +237,7 @@ export function statusLine(view, t, pr, { scope = "mine", group = null, buttons 
     .when(!reviewing && pr.threads.human > 0, (el) => el.child(stat(t, "comment", String(pr.threads.human), "warn")))
     .when(!reviewing && pr.threads.bot > 0, (el) => el.child(stat(t, "bot", String(pr.threads.bot), "dim")))
     .when(Boolean(pr.watching && !pr.mine), (el) => el.child(stat(t, "eye", "watching", "info")))
-    .children(workChips(t, pr))
+    .children(workChips(view, t, pr))
     .when(buttons, (el) => el.child(div().flex_1()).children(rowButtons(view, t, pr, { scope, next, entry, group, plain: true })));
 }
 

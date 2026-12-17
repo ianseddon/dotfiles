@@ -40,11 +40,24 @@ export function queueFor(pr, group, trunk) {
 }
 
 function descendantsOf(group, pr) {
-  const index = group.members.findIndex((member) => member.pr === pr);
+  const members = group.members;
+  let index = -1;
+  for (let i = 0; i < members.length; i++) {
+    if (members[i].pr === pr) {
+      index = i;
+      break;
+    }
+  }
   if (index < 0) return [];
-  const depth = group.members[index].depth;
-  const end = group.members.findIndex((member, at) => at > index && member.depth <= depth);
-  return group.members.slice(index + 1, end < 0 ? undefined : end);
+  const depth = members[index].depth;
+  let end = members.length;
+  for (let i = index + 1; i < members.length; i++) {
+    if (members[i].depth <= depth) {
+      end = i;
+      break;
+    }
+  }
+  return members.slice(index + 1, end);
 }
 
 export function withTrunkQueue(pr, entry) {
@@ -113,7 +126,10 @@ export function stackGroups(prs, newestFirst = true) {
   }
   const groups = roots.map((root) => {
     const members = [];
+    const seen = new Set();
     const walk = (pr, depth) => {
+      if (seen.has(pr)) return;
+      seen.add(pr);
       members.push({ pr, depth });
       for (const child of (children.get(key(pr)) ?? []).sort((a, b) => a.number - b.number)) walk(child, depth + 1);
     };
@@ -124,9 +140,16 @@ export function stackGroups(prs, newestFirst = true) {
 }
 
 export function layerWaitingOn(group, pr, trunk) {
-  const index = group.members.findIndex((member) => member.pr === pr);
+  const members = group.members;
+  let index = -1;
+  for (let i = 0; i < members.length; i++) {
+    if (members[i].pr === pr) {
+      index = i;
+      break;
+    }
+  }
   for (let below = index - 1; below >= 0; below--) {
-    const layer = group.members[below].pr;
+    const layer = members[below].pr;
     if (!step(layer, queueFor(layer, group, trunk), trunk).ready) return layer.number;
   }
   return null;

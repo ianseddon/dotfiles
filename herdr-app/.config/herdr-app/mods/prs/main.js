@@ -12,7 +12,7 @@ import { loadTrunk, dequeue, resetTrunk } from "./trunk.js";
 import { fetchServices, isIncident, queueService, statusOverview } from "./status.js";
 import { AUTHOR_SECTIONS, sidebarHeader, sidebarMine, sidebarReviews, sidebarRail, statusLine, prIcon, progressLine, stackHeader, gatesFor, splitByNeed, isQuiet, rowButtons, nextFor, needsYou, workRank } from "./sidebar.js";
 import { visualAsks, stackGroups, withoutDraftStacks, step, queueFor, withTrunkQueue } from "./steps.js";
-import { openClaude, pasteIntoClaude, CLAUDE_ICON } from "./claude.js";
+import { openClaude, pasteIntoClaude, CLAUDE_ICON, agentsByTab, agentOnPr } from "./claude.js";
 import { reviewInTuicr } from "./tuicr.js";
 import { ago, button, iconButton, glyphButton, textIconButton, chip, badge, section, empty, field, menuItem, SPINNER, tone, TEXT, tint, avatar, countPill, codePill, gateStrip, titleText, readable } from "./ui.js";
 import { readiness, groupChecks, rowMatches, tallyChecks, tallyText, tallyLabel, worstBucket, mergeStateNote, changeShape, parseMarkdown } from "./sheet.js";
@@ -178,6 +178,13 @@ function dropStaleBusy() {
 }
 
 const isBusy = (pr) => Object.keys(shared("prs.busy") ?? {}).some((key) => key.startsWith(`${prKey(pr.repo, pr.number)}:`));
+
+// Local patch (Ian's dotfiles): bump prs.cache.seq when the leader writes a
+// shared cache entry so non-leader views skip deserializing 100KB+ cache blobs
+// on every hover/render when nothing changed.
+function touchCache() {
+  setShared("prs.cache.seq", (shared("prs.cache.seq") ?? 0) + 1);
+}
 
 async function act(pr, what, title, work, { refresh = true } = {}) {
   const key = busyKey(pr, what);
@@ -514,6 +521,7 @@ export default class Prs extends View {
         this.mineFailures = 0;
         this.mineError = null;
         setShared("prs.cache.mine", this.mine);
+        touchCache();
         this.loadTrunkData(cx);
         await processSnapshot({ viewer: this.mine.viewer, prs: this.mine.prs, reviews: this.reviews });
       } catch (error) {
@@ -537,6 +545,7 @@ export default class Prs extends View {
         setShared("prs.cache.trunk", this.trunk);
         applyTrunk(this.mine.prs, this.trunk);
         setShared("prs.cache.mine", this.mine);
+        touchCache();
       } catch (error) {
         this.trunk = { ...(this.trunk ?? {}), error: String(error?.message ?? error) };
       }
@@ -554,6 +563,7 @@ export default class Prs extends View {
         const previous = this.serviceStatus;
         this.serviceStatus = await fetchServices(config().status?.services, (ms) => cx.sleep(ms));
         setShared("prs.cache.services", this.serviceStatus);
+        touchCache();
         this.announceOutages(previous?.services ?? []);
       } catch {}
       this.loadingServices = false;
@@ -627,10 +637,14 @@ export default class Prs extends View {
   }
 
   pullShared() {
-    this.mine = shared("prs.cache.mine") ?? this.mine;
-    this.reviews = shared("prs.cache.reviews") ?? this.reviews;
-    this.trunk = shared("prs.cache.trunk") ?? this.trunk;
-    this.serviceStatus = shared("prs.cache.services") ?? this.serviceStatus;
+    const seq = shared("prs.cache.seq") ?? null;
+    if (seq === null || seq !== this.seenCacheSeq) {
+      this.seenCacheSeq = seq;
+      this.mine = shared("prs.cache.mine") ?? this.mine;
+      this.reviews = shared("prs.cache.reviews") ?? this.reviews;
+      this.trunk = shared("prs.cache.trunk") ?? this.trunk;
+      this.serviceStatus = shared("prs.cache.services") ?? this.serviceStatus;
+    }
     Object.assign(this, shared("prs.status") ?? {});
     const request = shared("prs.page.request");
     if (request && request.at !== this.seenPageRequest) {
@@ -649,8 +663,37 @@ export default class Prs extends View {
     openMenu(pr, scope === "reviews" ? "reviews" : "mine");
   }
 
+  // Local patch (Ian's dotfiles): read host/store snapshots at most once per
+  // render() pass so large PR lists do not exceed QuickJS's render budget.
+  agentOn(pr) {
+    if (!this._render) return agentOnPr(pr);
+    if (this._render.agents === undefined) this._render.agents = agentsByTab();
+    return agentOnPr(pr, this._render.agents);
+  }
+
+  reviewRunning(pr) {
+    if (!this._render) return Object.values(store().runs).some((run) => run.kind === "review" && run.status === "running" && run.repo === pr.repo && run.number === pr.number);
+    if (this._render.running === undefined) {
+      const set = new Set();
+      for (const run of Object.values(store().runs)) {
+        if (run.kind === "review" && run.status === "running") set.add(prKey(run.repo, run.number));
+      }
+      this._render.running = set;
+    }
+    return this._render.running.has(prKey(pr.repo, pr.number));
+  }
+
   isBusy(pr) {
-    return isBusy(pr);
+    if (!this._render) return isBusy(pr);
+    if (this._render.busy === undefined) {
+      const set = new Set();
+      for (const key of Object.keys(shared("prs.busy") ?? {})) {
+        const cut = key.lastIndexOf(":");
+        if (cut > 0) set.add(key.slice(0, cut));
+      }
+      this._render.busy = set;
+    }
+    return this._render.busy.has(prKey(pr.repo, pr.number));
   }
 
   hover(id, on, cx) {
@@ -750,6 +793,7 @@ export default class Prs extends View {
         this.reviewsFailures = 0;
         this.reviewsError = null;
         setShared("prs.cache.reviews", this.reviews);
+        touchCache();
       } catch (error) {
         this.reviewsFailures++;
         this.reviewsError = this.githubError(error, this.reviews, this.reviewsFailures) ?? this.reviewsError;
@@ -761,23 +805,28 @@ export default class Prs extends View {
 
   render(cx) {
     const t = readable(theme());
-    switch (this.mode) {
-      case "menu":
-        return this.renderMenu(t);
-      case "confirm":
-        return this.renderConfirm(t);
-      case "sheet":
-        return this.renderSheet(t);
-      case "filter":
-        return this.renderFilterEditor(t);
-      case "workflow":
-        return this.renderWorkflowEditor(t);
-      case "addPr":
-        return this.renderAddPr(t);
-      case "pick":
-        return this.renderPick(t);
-      default:
-        return this.renderPanel(t);
+    this._render = { next: new Map(), agents: undefined, busy: undefined, running: undefined, hidden: undefined };
+    try {
+      switch (this.mode) {
+        case "menu":
+          return this.renderMenu(t);
+        case "confirm":
+          return this.renderConfirm(t);
+        case "sheet":
+          return this.renderSheet(t);
+        case "filter":
+          return this.renderFilterEditor(t);
+        case "workflow":
+          return this.renderWorkflowEditor(t);
+        case "addPr":
+          return this.renderAddPr(t);
+        case "pick":
+          return this.renderPick(t);
+        default:
+          return this.renderPanel(t);
+      }
+    } finally {
+      this._render = null;
     }
   }
 
@@ -1198,7 +1247,9 @@ export default class Prs extends View {
   }
 
   isHidden(pr) {
-    return store().hiddenReviews.some((item) => item.key === prKey(pr.repo, pr.number));
+    if (!this._render) return store().hiddenReviews.some((item) => item.key === prKey(pr.repo, pr.number));
+    if (this._render.hidden === undefined) this._render.hidden = new Set(store().hiddenReviews.map((item) => item.key));
+    return this._render.hidden.has(prKey(pr.repo, pr.number));
   }
 
   applyCommon(list) {
@@ -1264,7 +1315,7 @@ export default class Prs extends View {
       .gap(6)
       .items_center()
       .child(titleText(t, pr.title, { quiet }))
-      .when(isBusy(pr), (el) => el.child(svg(SPINNER).size(11).spin(900).text_color(t.dim)));
+      .when(this.isBusy(pr), (el) => el.child(svg(SPINNER).size(11).spin(900).text_color(t.dim)));
   }
 
   statusRows(t) {

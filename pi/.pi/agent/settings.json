@@ -16,6 +16,7 @@
     "+codemode"
   ],
   "skills": [
+    "~/.agents/pi-skills",
     "~/.agents/pstack/upstream/skills"
   ],
   "subagents": {

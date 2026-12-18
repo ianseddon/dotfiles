@@ -35,6 +35,7 @@ in
     global.excludes = [
       "*.lock"
       "agents/.agents/skills/**"
+      "agents/.agents/pi-skills/**"
       "agents/.agents/pstack/upstream/**"
     ];
   };

@@ -6,7 +6,8 @@
   "model": "opus",
   "enabledPlugins": {
     "claude-code-wakatime@wakatime": true,
-    "worktrunk@worktrunk": true
+    "worktrunk@worktrunk": true,
+    "pstack@cursor-plugins": true
   },
   "extraKnownMarketplaces": {
     "wakatime": {
@@ -19,6 +20,16 @@
       "source": {
         "source": "github",
         "repo": "max-sixty/worktrunk"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins",
+        "sparsePaths": [
+          ".claude-plugin",
+          "harness/pstack/claude-code"
+        ]
       }
     }
   },

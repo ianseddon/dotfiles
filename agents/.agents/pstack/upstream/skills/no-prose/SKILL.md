@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # No prose
 
-Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
+Before following pstack instructions, read the adapter once per session: `~/.agents/pstack/t3.md` in T3 Code or Codex, `~/.agents/pstack/pi.md` in terminal pi, or `~/.agents/pstack/antigravity.md` in standalone Antigravity.
 
 Audit unstructured agent-facing text in scope, replace enforceable rules with executable code, types, lints, or tests, and keep only prose that proves its value under blinded ablation.
 

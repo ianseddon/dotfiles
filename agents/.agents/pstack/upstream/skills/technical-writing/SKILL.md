@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Technical writing
 
-Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
+Before following pstack instructions, read the adapter once per session: `~/.agents/pstack/t3.md` in T3 Code or Codex, `~/.agents/pstack/pi.md` in terminal pi, or `~/.agents/pstack/antigravity.md` in standalone Antigravity.
 
 Write so a tired engineer understands on the first read.
 

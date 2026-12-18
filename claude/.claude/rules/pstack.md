@@ -1,0 +1,1 @@
+In T3 Code, before following any pstack skill, read `~/.agents/pstack/t3.md` once per session. Its T3 model selection, delegation and review instructions override the plugin's Claude Code adapter. Outside T3, use the plugin unchanged.

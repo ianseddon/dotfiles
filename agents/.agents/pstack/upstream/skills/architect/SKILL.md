@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Architect
 
-Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
+Before following pstack instructions, read the adapter once per session: `~/.agents/pstack/t3.md` in T3 Code or Codex, `~/.agents/pstack/pi.md` in terminal pi, or `~/.agents/pstack/antigravity.md` in standalone Antigravity.
 
 Before writing code, trace every system the change touches, then sketch two different shapes for it (types, signatures, module boundaries) and pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least. Redesign instead of patching if workarounds repeat.
 

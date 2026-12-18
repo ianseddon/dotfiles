@@ -8,7 +8,7 @@ disable-model-invocation: true
 ---
 # How to make a bot UI
 
-Read the adapter for your harness once per session before you follow this skill: `~/.agents/pstack/pi.md` in pi, or `~/.agents/pstack/antigravity.md` in the Antigravity CLI. It maps the Cursor names in pstack skills to that harness.
+Before following pstack instructions, read the adapter once per session: `~/.agents/pstack/t3.md` in T3 Code or Codex, `~/.agents/pstack/pi.md` in terminal pi, or `~/.agents/pstack/antigravity.md` in standalone Antigravity.
 
 Build a page the user clicks. A server on this computer POSTs JSON to a webhook routine. The bot wakes with that JSON. Keep the sender key on the server. Do not put the sender key in the browser, in chat, or in this skill.
 

@@ -291,9 +291,16 @@ In T3 Code use Codex for GPT, Claude Code for Claude and Antigravity for Gemini.
 | Harness | Start [pstack](https://github.com/cursor/plugins/tree/main/pstack) | Source |
 |---|---|---|
 | Codex | `$poteto-mode` | `~/.codex/skills/pstack` links to the pinned skills. |
-| Claude Code | `/pstack:poteto-mode` | Upstream plugin. After stowing, run `claude plugin install pstack@cursor-plugins` if it is not installed. |
+| Claude Code | `/pstack:poteto-mode` | Upstream plugin. Register the marketplace and install the plugin after stowing (see below). |
 | Antigravity | `/poteto-mode` | T3 uses a separate profile, so `skills.json` needs an absolute path. Change it if your home is not `/home/ian`. Antigravity keeps its own `/swarm`. |
 | Terminal pi | `/skill:poteto-mode` | pi loads the pinned skills and both agents through `settings.json`. |
+
+On a new machine, Claude's plugin CLI needs the marketplace registered even when `settings.json` already lists it:
+
+```bash
+claude plugin marketplace add cursor/plugins --sparse .claude-plugin harness/pstack/claude-code
+claude plugin install pstack@cursor-plugins
+```
 
 In T3, `~/.agents/pstack/t3.md` maps pstack's tools to T3 and `t3-models.md` selects models for delegated tasks, not the parent thread. Claude loads the pointer through `~/.claude/rules/pstack.md`. These are instructions, not enforced provider restrictions. To check them, ask each harness to list its pstack implementation and review targets without launching workers. In standalone Antigravity, `antigravity.md` uses the session model for every seat. Terminal pi uses `pi.md` and `models.md`.
 

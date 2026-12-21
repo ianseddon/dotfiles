@@ -50,16 +50,6 @@ let
         --set-default AGENT_BROWSER_EXECUTABLE_PATH ${pkgs.chromium}/bin/chromium
     '';
   };
-  # Fish completions for tools whose packages don't install one, generated
-  # from the same binaries at build time so they move with nixpkgs. acli had
-  # one until 1.3.41 removed its `completion` command; add it back here
-  # (`acli completion fish`) once a release restores it.
-  completions = pkgs.runCommand "generated-fish-completions" { } ''
-    dir=$out/share/fish/vendor_completions.d
-    mkdir -p $dir
-    export HOME=$TMPDIR INFISICAL_DISABLE_UPDATE_CHECK=true
-    ${pkgs.infisical}/bin/infisical completion fish > $dir/infisical.fish
-  '';
   neovim = import ./tools/neovim.nix { inherit pkgs; };
   # gh extensions from nixpkgs instead of `gh extension install`, so they move
   # with `nix flake update`. gh only looks in ~/.local/share/gh/extensions,
@@ -93,7 +83,6 @@ let
 in
 with pkgs;
 [
-  completions
   ghExtensionDir
   worktrunkPiExtension
   git
@@ -167,10 +156,9 @@ with pkgs;
   tuicr
 
   # Coding agent and its tools. pi installs its own packages (settings.json
-  # `packages`) with the npm below; secrets come from Infisical.
+  # `packages`) with the npm below; Fish reads local SOPS credentials.
   pi
   agent-browser
-  infisical
   # Other agents. Their self-updaters are off; they move with nixpkgs like
   # everything else.
   antigravity-cli

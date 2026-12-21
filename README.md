@@ -291,7 +291,7 @@ pi, Claude Code, codex, and Antigravity CLI (`agy`) all run from the Nix profile
 - **Instructions:** `~/AGENTS.md` (from `agents/AGENTS.md`). Only pi reads it there. The `claude`, `codex` and `antigravity` packages link it to where each tool looks: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`.
 - **Skills:** `~/.agents/skills` is `agents/.agents/skills`, the shared set. Terminal review skills live in `~/.agents/pi-skills`, which only pi loads. My own skills (preferences and workflows) are written in `skills/` and linked in from there (`ian-reviewer -> ../../../skills/ian-reviewer`), so edits take effect immediately. Elsewhere, `pnpx skills add ianseddon/dotfiles` installs them, and only them: the CLI stops at `skills/` and never reaches the third-party copies. Skills a Nix package ships (Hunk, worktrunk, gh-stack) are links into `~/.nix-profile/share/skills`, so they move with the package. The other third-party skills are copies, and `agents/.agents/.skill-lock.json` records where they came from.
 - **pi:** `pi/.pi/agent/settings.json` holds the shared settings and packages (`pi update --extensions` installs them). `pi-web-access` reads `web-search.json` from `~/.config/pi` when `XDG_CONFIG_HOME` is set and from `~/.pi/agent` when it isn't, so the file is linked into both. It routes `web_search` through Kagi (v1 API, funded balance), then keyless Exa, and reads `$KAGI_API_KEY` from the environment. The default provider is `cpa`, the self-hosted [CLIProxyAPI](https://cliproxyapi.ians.cloud) (`@hank-warren/pi-cliproxyapi-provider`, configured in `pi-cliproxyapi-provider/config.json`); `extensions/cliproxyapi-kimi.ts` adapts Kimi's message roles to it. Project-local `.pi` files are trusted without asking (`defaultProjectTrust: "always"`), so new worktrees don't stop firstmate workers at a trust prompt; install telemetry is off; and `pi update` refuses to self-update, pointing at the pinned tag in `flake.nix` instead. `@nicknisi/pi-session-name` names each session from its first prompt (`configs/session-name.json`), `keybindings.json` adds alt+m for the model picker because Herdr's pane navigation takes ctrl+l, and `PI_CLIPBOARD_OSC52` (in `fish/.config/fish/conf.d/pi.fish`) also sends pi's copies as OSC 52, so a session shown in another machine's Herdr window reaches that machine's clipboard.
-- **Claude Code:** `claude/.claude/settings.json`, including the plugin marketplaces it installs from. It talks to CLIProxyAPI (`ANTHROPIC_BASE_URL`), and its `apiKeyHelper` fetches the key from Infisical (see [Secrets](#secrets)). Auto memory is off (`autoMemoryEnabled: false`), so durable notes belong in this repository or a project's `AGENTS.md`, not in `~/.claude/projects/*/memory`. It doesn't read `~/.agents/skills`, so link each shared skill it should have in `claude/.claude/skills` and re-stow.
+- **Claude Code:** `claude/.claude/settings.json`, including the plugin marketplaces it installs from. It talks to CLIProxyAPI (`ANTHROPIC_BASE_URL`), and its `apiKeyHelper` reads the local encrypted key (see [Secrets](#secrets)). Auto memory is off (`autoMemoryEnabled: false`), so durable notes belong in this repository or a project's `AGENTS.md`, not in `~/.claude/projects/*/memory`. It doesn't read `~/.agents/skills`, so link each shared skill it should have in `claude/.claude/skills` and re-stow.
 - **Antigravity CLI:** `keybindings.json` and `~/.gemini/config/skills.json` are tracked. `settings.json` is not, because agy rewrites it at startup. agy reads personal instructions from `~/.gemini/AGENTS.md`, not `~/AGENTS.md`, so the package links one to the other. `skills.json` loads pstack (see [pstack](#pstack)); agy finds the skills in `~/.agents/skills` on its own. `keybindings.json` moves the subagent approval keys off Herdr's pane and space navigation: alt+y approves the pending action (default ctrl+k) and alt+n jumps to the next subagent waiting for approval (default alt+j).
 - **codex:** its `config.toml` is machine state (project trust, hook hashes), so it isn't tracked; add its plugins with `codex plugin add`.
 
@@ -433,15 +433,20 @@ For a worktree with worktrunk's exact path, run `wt switch --create <branch>` fi
 
 ## Secrets
 
-None are in this repository. The agents' API keys (`KAGI_API_KEY`, `OPENCODE_API_KEY`, `CLIPROXYAPI_API_KEY`) live in the `agents` project of the self-hosted [Infisical](https://infisical.ians.cloud), environment `prod`. Each machine reads it as its own Universal Auth machine identity (`desktop`, `laptop`, `m75q`) with the project's Viewer role, so each can be revoked alone.
+Each machine keeps its agent API keys in `~/.config/agent-secrets/agents.enc.json`. SOPS encrypts the file to that machine's own age key. Keep both files outside Git. Anyone who can read both files can recover the credentials. Rotate exposed keys at the provider and update every machine that uses them.
 
-```bash
-agent-secrets-login    # once per machine: project ID, client ID, client secret
+Run these commands in Fish. On first use, create the directory and key. Enter the credentials in the editor as a flat JSON object with environment variable names and nonempty single-line string values. Repeat the last command to rotate them.
+
+```fish
+set dir ~/.config/agent-secrets
+install -d -m 700 $dir
+age-keygen -o $dir/key.txt
+SOPS_AGE_KEY_FILE=$dir/key.txt sops edit --age (age-keygen -y $dir/key.txt) $dir/agents.enc.json
 ```
 
-That writes `~/.config/infisical/agents.env` (mode 0600), the machine's one local secret. `with-agent-secrets <command>` signs in with it, caches Infisical's token on tmpfs for an hour, and starts the command with the project's secrets added to its environment; Infisical's token itself never reaches the command. The `pi` fish function runs pi that way. To add a key, add it to the project; nothing here changes.
+The Fish wrapper for pi runs `with-agent-secrets pi` to pass credentials to the child process. Start a fresh shell after changing the helpers. Test a lookup with `agent-secret CLIPROXYAPI_API_KEY >/dev/null` to avoid printing the key.
 
-Tools that ask for their key on each request use `agent-secret <NAME>`, which prints one key; the project's values are kept on tmpfs for five minutes so that isn't an Infisical call every time. Claude Code's `apiKeyHelper` is `fish -c 'agent-secret CLIPROXYAPI_API_KEY'`. pi's `auth.json` isn't tracked, so set its `cpa` key once per machine; this also covers pi started without the fish function, such as firstmate's workers:
+Claude Code's `apiKeyHelper` is `fish -c 'agent-secret CLIPROXYAPI_API_KEY'`. pi's `auth.json` isn't tracked, so set its `cpa` key once per machine; this also covers pi started without the fish function, such as firstmate's workers:
 
 ```bash
 jq '.cpa = {type: "api_key", key: "!fish -c '\''agent-secret CLIPROXYAPI_API_KEY'\''"}' ~/.pi/agent/auth.json > /tmp/auth.json \

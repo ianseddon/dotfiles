@@ -372,7 +372,7 @@ The herdr TUI is retired. The M75q keeps it only for firstmate, whose homes stil
 
 ### Dev servers over Tailscale (M75q)
 
-The M75q has no browser of its own, so `m75q/.config/fish/conf.d/portless.fish` sets `PORTLESS_TAILSCALE=1`. [portless](https://portless.sh/commands#share-on-tailscale) then shares every app it runs through `tailscale serve`, beside its `https://*.localhost` URL, and removes the share when the app stops. The first app gets `https://m75q.hawk-monster.ts.net`, and each app after it gets the next free port from 8443. `pnpm dev` prints each tailnet URL, and `portless list` prints them again. Browsers keep cookies per host, not per port, so apps that share the host also share cookies: run one Nova at a time when you test it this way.
+The M75q has no browser of its own, so `m75q/.config/fish/conf.d/portless.fish` sets `PORTLESS_TAILSCALE=1`. [portless](https://portless.sh/commands#share-on-tailscale) then shares every app it runs through `tailscale serve`, beside its `https://*.localhost` URL, and removes the share when the app stops. The first app gets `https://m75q.walrus-saury.ts.net`, and each app after it gets the next free port from 8443. `pnpm dev` prints each tailnet URL, and `portless list` prints them again. Browsers keep cookies per host, not per port, so apps that share the host also share cookies: run one Nova at a time when you test it this way.
 
 In workforce-monorepo, Nova accepts sign-in on both URLs. Its Keycloak must also be reachable from other devices. The same file sets `KC_HOSTNAME`, the URL that the compose Keycloak serves its pages at and issues tokens for. Publish Keycloak at that URL once, then recreate the container:
 
@@ -385,14 +385,14 @@ pnpm docker:up   # from a workforce-monorepo checkout that reads KC_HOSTNAME
 
 ### Browser dashboard: agent-browser (M75q)
 
-agent-browser's dashboard (live view of the agents' browser sessions) runs as `agent-browser-dashboard.service` on `127.0.0.1:4848` and is published as its own Tailscale Service, because it has no base-path support and can't live under a path of the root host:
+agent-browser's dashboard (live view of the agents' browser sessions) runs as `agent-browser-dashboard.service` on `127.0.0.1:4848` and is published on its own port, because it has no base-path support and can't live under a path of the root host:
 
 ```bash
 systemctl --user enable --now agent-browser-dashboard.service
-tailscale serve --service=svc:agent-browser --https=443 http://127.0.0.1:4848
+tailscale serve --bg --https=4848 http://127.0.0.1:4848
 ```
 
-Open `https://agent-browser.hawk-monster.ts.net` (`https://m75q.hawk-monster.ts.net:4848` also still works). Through a proxy it always asks for its token link, which changes on every restart: `journalctl --user -u agent-browser-dashboard -n 20`. Test-account logins for its sessions live in agent-browser's own vault (`agent-browser auth save <name> ... --password-stdin`), not in this repository.
+Open `https://m75q.walrus-saury.ts.net:4848`. Through a proxy it always asks for its token link, which changes on every restart: `journalctl --user -u agent-browser-dashboard -n 20`. Test-account logins for its sessions live in agent-browser's own vault (`agent-browser auth save <name> ... --password-stdin`), not in this repository.
 
 ## Secrets
 

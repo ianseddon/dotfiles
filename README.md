@@ -15,7 +15,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | Package | What it holds | Desktop | Laptop | M75q |
 |---|---|---|---|---|
 | `nix` | The flake and its fish/session PATH integration | ✓ | ✓ | ✓ |
-| `m75q` | Rootless Docker, the legacy herdr TUI's server unit (see [Herdr](#herdr)), `DOCKER_HOST` | | | ✓ |
+| `m75q` | Rootless Docker, the legacy herdr TUI's server unit (see [Herdr](#herdr)), `DOCKER_HOST`, the T3 server's settings and environment (see [T3 Code server](#t3-code-server-m75q)) | | | ✓ |
 | `fish` | Shell config and functions; the Tide prompt's settings (`conf.d/tide.fish`) | ✓ | ✓ | ✓ |
 | `atuin`, `direnv` | Shell history search; per-directory environments (nix-direnv) | ✓ | ✓ | ✓ |
 | `git`, `gh`, `gh-dash`, `lazygit`, `bat`, `fd`, `nvim` | CLI tool config | ✓ | ✓ | ✓ |
@@ -304,6 +304,7 @@ Each repository has one clone, where [ghq](https://github.com/x-motemen/ghq) put
 - **pi:** pi has no worktree hooks, so it runs `wt` directly. worktrunk's pi extension marks each worktree pi is working (🤖) or waiting (💬) in, for `wt list`. `nix/dev.nix` generates it with the installed worktrunk, so it moves with the package, and the `pi` package links it into `~/.pi/agent/extensions`.
 - **Herdr:** the work board and gh-dash's checkout run `wt switch`, and Herdr's own New, Open and Remove worktree run worktrunk through forked mods (see [Herdr](#herdr)).
 - **firstmate:** each home's `config/worktree-provider` is `worktrunk`.
+- **T3 Code (M75q):** T3 cannot call `wt`. It runs `git worktree add` itself, in `~/.worktrees/<repo>`, and then runs worktrunk's start hooks. The folder names differ (see [T3 Code server](#t3-code-server-m75q)).
 
 ### pstack
 
@@ -372,7 +373,7 @@ The herdr TUI is retired. The M75q keeps it only for firstmate, whose homes stil
 
 ### Dev servers over Tailscale (M75q)
 
-The M75q has no browser of its own, so `m75q/.config/fish/conf.d/portless.fish` sets `PORTLESS_TAILSCALE=1`. [portless](https://portless.sh/commands#share-on-tailscale) then shares every app it runs through `tailscale serve`, beside its `https://*.localhost` URL, and removes the share when the app stops. The first app gets `https://m75q.walrus-saury.ts.net`, and each app after it gets the next free port from 8443. `pnpm dev` prints each tailnet URL, and `portless list` prints them again. Browsers keep cookies per host, not per port, so apps that share the host also share cookies: run one Nova at a time when you test it this way.
+The M75q has no browser of its own, so `m75q/.config/fish/conf.d/portless.fish` sets `PORTLESS_TAILSCALE=1`. [portless](https://portless.sh/commands#share-on-tailscale) then shares every app it runs through `tailscale serve`, beside its `https://*.localhost` URL, and removes the share when the app stops. Port 443 belongs to the T3 Code server, so each app gets the next free port from 8443. `pnpm dev` prints each tailnet URL, and `portless list` prints them again. Browsers keep cookies per host, not per port, so apps that share the host also share cookies: run one Nova at a time when you test it this way.
 
 In workforce-monorepo, Nova accepts sign-in on both URLs. Its Keycloak must also be reachable from other devices. The same file sets `KC_HOSTNAME`, the URL that the compose Keycloak serves its pages at and issues tokens for. Publish Keycloak at that URL once, then recreate the container:
 
@@ -393,6 +394,42 @@ tailscale serve --bg --https=4848 http://127.0.0.1:4848
 ```
 
 Open `https://m75q.walrus-saury.ts.net:4848`. Through a proxy it always asks for its token link, which changes on every restart: `journalctl --user -u agent-browser-dashboard -n 20`. Test-account logins for its sessions live in agent-browser's own vault (`agent-browser auth save <name> ... --password-stdin`), not in this repository.
+
+## T3 Code server (M75q)
+
+[T3 Code](https://t3.codes/docs) runs on the M75q as the user service `t3code.service`, at `https://m75q.walrus-saury.ts.net`. It listens on `127.0.0.1:3773` only, and Tailscale Serve publishes it on port 443. Lingering starts it at boot, without a login.
+
+T3 comes from its own installer, not from Nix. The server has to stay close to the version of the apps that connect to it, and the pinned nixpkgs is several releases behind. The apps can also update only a server that T3 installed itself.
+
+```bash
+curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=0.1.17 sh
+mkdir -p ~/.config/systemd/user/t3code.service.d ~/.local/share/t3code
+stow --no-folding --target="$HOME" m75q
+t3-apply-settings
+t3 service install    # writes and starts t3code.service
+tailscale serve --bg --https=443 http://127.0.0.1:3773
+
+for repo in EBSCO-Nexus/workforce-monorepo ianseddon/homelab; do t3 project add ~/src/github.com/$repo; done
+t3 project add ~/dotfiles
+
+t3 pair --tailscale   # on the M75q, once per device: prints a QR code and a link
+```
+
+A pairing link gives full control of the server, so treat it as a password. `t3 auth session list` and `t3 auth session revoke <id>` manage the paired devices. Do not turn on `t3 up --lan`, and do not link another machine into this server: its agents must not reach the other machines.
+
+- **Settings:** `m75q/.local/share/t3code/settings.json` holds the tracked settings. T3 rewrites its own file and can keep secrets there, so `t3-apply-settings` merges the tracked values into `~/.t3/userdata/settings.json` instead of linking it. Run it again after an edit; the server does not need a restart.
+- **Environment:** T3 starts agents without fish, so `t3code.service.d/env.conf` repeats the variables that `docker.fish` and `portless.fish` set. Change both together.
+- **Clones:** a repository cloned from T3 goes to `~/src/<host>/<owner>/<repo>`, as with `ghq`.
+- **Antigravity:** T3 keeps its own Google sign-in, separate from `agy`. Sign in under Settings, Providers.
+- **Update:** `t3 update`, or **Update server** in an app. Both restart the server; running threads continue afterwards.
+
+T3's worktrees differ from worktrunk's in three ways:
+
+- **Folder name:** T3 uses `~/.worktrees/<repo>/<start of the branch>-<hash>`. When T3 picks the branch name, the folder keeps the temporary name `t3-<id>-<hash>`. `wt list`, `wt switch` and `wt remove` find these worktrees by branch, so they still work.
+- **Start hooks:** the **Worktrunk hooks** action runs `wt hook pre-start` and `wt hook post-start` in each new worktree, and the agent waits for it. A project with its own actions replaces this default, so add the action there too. A new project hook asks for approval in the thread's terminal; `wt config approvals add` approves it beforehand.
+- **Remove hooks:** T3 removes a worktree with plain Git, so `pre-remove` and `post-remove` do not run, and the branch stays. Use `wt remove <branch>` instead.
+
+For a worktree with worktrunk's exact path, run `wt switch --create <branch>` first, then choose that branch in T3's branch menu.
 
 ## Secrets
 

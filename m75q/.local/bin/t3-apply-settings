@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Merge the tracked T3 Code settings into the server's own settings file.
+# T3 rewrites that file and can keep secrets in it, so it is not a Stow link.
+# A running server picks the change up by itself.
+set -euo pipefail
+
+tracked="$HOME/.local/share/t3code/settings.json"
+live="$HOME/.t3/userdata/settings.json"
+
+mkdir -p "$(dirname "$live")"
+[ -s "$live" ] || (umask 077 && echo '{}' >"$live")
+
+merged=$(mktemp "$live.XXXXXX")
+trap 'rm -f "$merged"' EXIT
+jq -s '.[0] * .[1]' "$live" "$tracked" >"$merged"
+mv "$merged" "$live"

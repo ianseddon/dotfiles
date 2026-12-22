@@ -1,4 +1,4 @@
-"""Tests for the `theme` command (docs/desktop-shell/SPEC-theme.md).
+"""Tests for the `theme` command and its hooks.
 
 Run from the repo root: python3 -m unittest discover -s theme/tests
 """
@@ -811,6 +811,22 @@ class ShippedTargetsTest(unittest.TestCase):
         result = run_shipped_hook("10-hyprland", env)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertIn("hyprctl --instance live-sig reload", self.calls)
+
+    def test_hyprland_hook_skips_when_the_session_has_ended(self) -> None:
+        # With no instance running, hyprctl prints this invalid JSON and exits 0.
+        hyprctl = textwrap.dedent("""\
+            if [ "$1" = "instances" ]; then
+              printf '\\n]\\n'
+              exit 0
+            fi
+            exit 4
+        """)
+        env = {
+            **self.fake_tools(hyprctl=hyprctl),
+            "HYPRLAND_INSTANCE_SIGNATURE": "stale-sig",
+        }
+        result = run_shipped_hook("10-hyprland", env)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
 
     def test_greeter_hook_copies_the_palette(self) -> None:
         greeter = self.out.parent / "greeter"

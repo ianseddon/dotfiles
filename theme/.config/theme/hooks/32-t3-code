@@ -1,0 +1,9 @@
+#!/bin/sh
+# Select Dotfiles once in T3 Code. It watches the published theme file.
+set -eu
+dir=$HOME/.t3/userdata/themes
+file=${THEME_CURRENT:-}/t3-code.json
+[ -d "$dir" ] && [ -f "$file" ] || exit 0
+cmp -s "$file" "$dir/dotfiles.json" && exit 0
+cp "$file" "$dir/.dotfiles.json.$$"
+mv "$dir/.dotfiles.json.$$" "$dir/dotfiles.json"

@@ -81,6 +81,8 @@ class Palette:
 
     def resolve(self, token: str) -> str | None:
         """The value for a placeholder: a key, or a colour key with _strip or _rgb."""
+        if token == "theme_title":
+            return self.name.replace("-", " ").title()
         if token in self.values:
             return self.values[token]
         key, _, form = token.rpartition("_")
@@ -359,6 +361,27 @@ def cmd_font(paths: Paths, kind: str | None, family: str | None) -> int:
     return report_hooks(paths, current_name(paths) or "", f"set the {kind} font to {installed}")
 
 
+def cmd_export(paths: Paths, file: str, directory: Path, prefix: str) -> int:
+    template = paths.templates / f"{file}{TEMPLATE_SUFFIX}"
+    failed = False
+    for name in theme_names(paths):
+        try:
+            palette = load_palette(paths.themes / name)
+            override = palette.folder / file
+            content = (
+                override.read_text()
+                if override.is_file()
+                else render(template.read_text(), palette, source=template)
+            )
+            target = directory / f"{prefix}{name}{Path(file).suffix}"
+            if not target.is_file() or target.read_text() != content:
+                write_atomic(target, content)
+        except (ThemeError, OSError) as error:
+            print(f"theme: {error}", file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
 def cmd_list(paths: Paths) -> int:
     current = current_name(paths)
     for name in theme_names(paths):
@@ -397,6 +420,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("current", help="print the current theme's name")
     set_ = commands.add_parser("set", help="switch to a theme and reload what uses it")
     set_.add_argument("name")
+    export = commands.add_parser("export", help="render one file for every palette without switching")
+    export.add_argument("file", help="output filename, e.g. vicinae.toml")
+    export.add_argument("directory", type=Path)
+    export.add_argument("--prefix", default="")
     check = commands.add_parser("check", help="validate and render without switching")
     check.add_argument("names", nargs="*", metavar="name")
     font = commands.add_parser("font", help="show the fonts in use, or set the mono or sans family")
@@ -412,6 +439,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_current(paths)
         case "set":
             return cmd_set(paths, args.name)
+        case "export":
+            return cmd_export(paths, args.file, args.directory, args.prefix)
         case "font":
             return cmd_font(paths, args.kind, args.family)
         case _:

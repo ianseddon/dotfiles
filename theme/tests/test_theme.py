@@ -501,7 +501,9 @@ class ShippedTargetsTest(unittest.TestCase):
         hyprlock = (PACKAGE.parent / "hyprland" / ".config" / "hypr" / "hyprlock.conf").read_text()
         from_theme, _ = variables(generated)
         local, used = variables(hyprlock)
-        self.assertEqual(used - local - {"HOME"}, from_theme)
+        # Built-in Hyprlock / environment tokens are not defined by the theme template.
+        builtins = {"HOME", "TIME", "ATTEMPTS"}
+        self.assertEqual(used - local - builtins, from_theme)
         self.assertIn("$accent = rgba(7aa2f7ff)", generated)
 
     def test_herdr_app_theme_has_the_shape_herdr_app_accepts(self) -> None:
@@ -695,13 +697,78 @@ class ShippedTargetsTest(unittest.TestCase):
         self.assertEqual(data["colors"]["core"]["accent"], "#7aa2f7")
         self.assertEqual(data["colors"]["core"]["background"], "#1a1b26")
 
-    def test_vicinae_hook_installs_the_theme(self) -> None:
-        data_home = self.out.parent / "data"
-        env = {**self.fake_tools(vicinae="exit 0"), "XDG_DATA_HOME": str(data_home)}
+    def test_t3_code_hook_updates_the_selected_theme_file(self) -> None:
+        home = self.out.parent
+        directory = home / ".t3/userdata/themes"
+        env = {**os.environ, "HOME": str(home), "THEME_CURRENT": str(self.out)}
+        run_shipped_hook("32-t3-code", env)
+        self.assertFalse(directory.exists())
+        directory.mkdir(parents=True)
+        result = run_shipped_hook("32-t3-code", env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads((directory / "dotfiles.json").read_text())
+        self.assertEqual(data["canvas"], COLOURS["background"])
+        self.assertEqual(data["accent"], COLOURS["accent"])
+        self.assertEqual(data["colors"]["terminalForeground"], COLOURS["foreground"])
+
+    def test_vicinae_hook_installs_all_palettes_and_selects_the_current_one(self) -> None:
+        home = self.out.parent
+        (home / ".local/bin").mkdir(parents=True)
+        (home / ".local/bin/theme").symlink_to(SCRIPT)
+        env = {
+            **self.fake_tools(vicinae="exit 0"),
+            "HOME": str(home),
+            "XDG_DATA_HOME": str(home / "data"),
+            "THEME_CONFIG_DIR": str(SHIPPED_CONFIG),
+        }
         result = run_shipped_hook("35-vicinae", env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        installed = data_home / "vicinae" / "themes" / "dotfiles.toml"
-        self.assertEqual(installed.read_text(), (self.out / "vicinae.toml").read_text())
+        directory = home / "data/vicinae/themes"
+        self.assertEqual(
+            (directory / "dotfiles-tokyo-night.toml").read_text(), (self.out / "vicinae.toml").read_text()
+        )
+        other = tomllib.loads((directory / "dotfiles-kanagawa.toml").read_text())
+        self.assertEqual(other["meta"]["name"], "Dotfiles · Kanagawa")
+        self.assertIn("vicinae theme set dotfiles-tokyo-night", self.calls)
+        run_shipped_hook("35-vicinae", {**env, "FROM_VICINAE": "1"})
+        self.assertEqual(self.calls.count("vicinae theme set dotfiles-tokyo-night"), 1)
+
+    def test_vicinae_only_switches_for_a_different_installed_palette(self) -> None:
+        home = self.out.parent
+        (home / "theme").mkdir()
+        (home / "theme/current").symlink_to(self.out)
+        (home / ".local/bin").mkdir(parents=True)
+        (home / "vicinae").mkdir()
+        env = {
+            **self.fake_tools(theme="exit 0"),
+            "HOME": str(home),
+            "XDG_STATE_HOME": str(home),
+            "XDG_CONFIG_HOME": str(home),
+            "THEME_CONFIG_DIR": str(SHIPPED_CONFIG),
+        }
+        (home / ".local/bin/theme").symlink_to(home / "bin/theme")
+        script = PACKAGE.parent / "vicinae/.config/vicinae/apply-theme"
+        for name in ("vicinae-dark", "dotfiles-tokyo-night", "dotfiles-unknown", "dotfiles-kanagawa"):
+            settings = {"theme": {"dark": {"name": name}, "light": {"name": "dotfiles-oxocarbon"}}}
+            (home / "vicinae/settings.json").write_text("// header\n" + json.dumps(settings))
+            subprocess.run([script], env=env, check=True)
+        self.assertEqual(self.calls, ["theme set kanagawa"])
+
+    def test_vicinae_picker_only_offers_desktop_palettes(self) -> None:
+        home = self.out.parent
+        env = self.fake_tools(
+            theme="""if [ "$1" = list ]; then printf '  kanagawa\\n* tokyo-night\\n'; fi""",
+            vicinae='cat > "$HOME/menu"; [ -n "$CHOICE" ] || exit 1; echo "$CHOICE"',
+        )
+        (home / ".local/bin").mkdir(parents=True)
+        (home / ".local/bin/theme").symlink_to(home / "bin/theme")
+        picker = PACKAGE.parent / "vicinae/.local/share/vicinae/scripts/set-theme"
+        for choice in ("", "vicinae-dark", "tokyo-night (current)", "kanagawa"):
+            subprocess.run([picker], env={**env, "HOME": str(home), "CHOICE": choice}, check=True)
+        self.assertEqual((home / "menu").read_text(), "kanagawa\ntokyo-night (current)\n")
+        self.assertEqual(
+            [call for call in self.calls if call.startswith("theme set")], ["theme set kanagawa"]
+        )
 
     def test_vicinae_hook_skips_without_vicinae(self) -> None:
         data_home = self.out.parent / "data"
@@ -769,10 +836,9 @@ class ShippedThemesTest(unittest.TestCase):
                 [sys.executable, str(SCRIPT), "check"], env=env, capture_output=True, text=True, check=False
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            result.stdout.split(),
-            ["ok", "gruvbox-material", "ok", "kanagawa", "ok", "oxocarbon", "ok", "tokyo-night"],
-        )
+        names = sorted(folder.name for folder in (SHIPPED_CONFIG / "themes").iterdir() if folder.is_dir())
+        self.assertTrue(names)
+        self.assertEqual(result.stdout.splitlines(), [f"ok {name}" for name in names])
 
 
 if __name__ == "__main__":

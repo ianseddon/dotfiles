@@ -1,12 +1,11 @@
 #!/bin/sh
-# Vicinae (the launcher on trial): install the palette as its "dotfiles" theme,
-# which ~/.config/vicinae/dotfiles.jsonc selects. Skipped where Vicinae isn't installed.
+# Give Set Theme one entry per desktop palette. The path unit handles the reverse direction.
 set -eu
 command -v vicinae >/dev/null || exit 0
-
-theme=${THEME_CURRENT:-}/vicinae.toml
-[ -f "$theme" ] || exit 0
+[ -n "$1" ] || exit 0
 dir=${XDG_DATA_HOME:-$HOME/.local/share}/vicinae/themes
-mkdir -p "$dir"
-cp "$theme" "$dir/.dotfiles.toml.tmp"
-mv "$dir/.dotfiles.toml.tmp" "$dir/dotfiles.toml"
+theme="${HOME}/.local/bin/theme"
+"$theme" export vicinae.toml "$dir" --prefix dotfiles-
+if [ -z "${FROM_VICINAE:-}" ] && vicinae ping >/dev/null 2>&1; then
+  vicinae theme set "dotfiles-$1"
+fi

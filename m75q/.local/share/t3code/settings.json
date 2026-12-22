@@ -1,0 +1,32 @@
+{
+  "addProjectBaseDirectory": "~/src",
+  "ghqCloneLayout": true,
+  "worktreesDirectory": "~/.worktrees",
+  "branchNamingMode": "semantic",
+  "defaultProjectScripts": [
+    {
+      "id": "worktrunk-hooks",
+      "name": "Worktrunk hooks",
+      "command": "wt hook pre-start && wt hook post-start",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    }
+  ],
+  "keepAwakeWhileAgentsWork": false,
+  "providerInstances": {
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "enabled": true
+    },
+    "codex": {
+      "driver": "codex",
+      "enabled": true
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "displayName": "Antigravity",
+      "enabled": true
+    }
+  }
+}

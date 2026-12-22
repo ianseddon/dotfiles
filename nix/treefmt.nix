@@ -8,6 +8,7 @@ let
     "system/greetd/install"
     "pi/.local/bin/pstack-pi"
     "borgmatic/.local/bin/backup-system"
+    "m75q/.local/bin/t3-apply-settings"
     "gh-dash/.config/gh-dash/bin/*"
     "herdr/.local/share/herdr-plugins/*/bin/*"
   ];

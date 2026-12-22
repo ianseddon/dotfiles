@@ -4,4 +4,4 @@
 set -gx PORTLESS_TAILSCALE 1
 # The local Keycloak (workforce-monorepo compose.yml) is published at this URL
 # and issues tokens for it, so its sign-in pages load from other devices too.
-set -gx KC_HOSTNAME https://m75q.hawk-monster.ts.net:8080
+set -gx KC_HOSTNAME https://m75q.walrus-saury.ts.net:8080

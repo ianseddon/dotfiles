@@ -1,0 +1,16 @@
+#!/bin/sh
+# @vicinae.schemaVersion 1
+# @vicinae.title Set Theme
+# @vicinae.mode silent
+# @vicinae.description Switch the desktop colour scheme
+# @vicinae.icon 🎨
+
+set -eu
+theme=$HOME/.local/bin/theme
+palettes=$("$theme" list)
+[ -n "$palettes" ] || exit 0
+entries=$(printf '%s\n' "$palettes" | sed 's|^\* \(.*\)$|\1 (current)|; s|^  ||')
+choice=$(printf '%s\n' "$entries" | vicinae dmenu -n 'Set Theme' -p 'Search desktop themes' -s 'Desktop themes') || exit 0
+# Only accept an installed, inactive palette, even if dmenu returns search text.
+printf '%s\n' "$palettes" | grep -Fqx -- "  $choice" || exit 0
+exec "$theme" set "$choice"

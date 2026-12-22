@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply the desktop palette selected in Vicinae
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/vicinae/apply-theme

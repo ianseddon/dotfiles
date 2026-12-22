@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+current=${XDG_STATE_HOME:-$HOME/.local/state}/theme/current
+[ -f "$current/palette.json" ] || exit 0
+mode=$(jq -r .mode "$current/palette.json")
+# Vicinae writes a comment header above its JSON and stores a selection per mode.
+settings=${XDG_CONFIG_HOME:-$HOME/.config}/vicinae/settings.json
+id=$(sed '/^[[:space:]]*\/\//d' "$settings" | jq -r --arg mode "$mode" '.theme[$mode].name // empty')
+case "$id" in
+  dotfiles-*) name=${id#dotfiles-} ;;
+  *) exit 0 ;;
+esac
+case "$name" in ''|*[!a-z0-9-]*) exit 0 ;; esac
+[ "$name" != "$(cat "$current/name")" ] || exit 0
+[ -f "${THEME_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/theme}/themes/$name/colors.toml" ] || exit 0
+FROM_VICINAE=1 exec "$HOME/.local/bin/theme" set "$name"

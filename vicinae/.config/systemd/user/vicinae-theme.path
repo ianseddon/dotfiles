@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch Vicinae's theme selection
+
+[Path]
+PathChanged=%h/.config/vicinae/settings.json
+
+[Install]
+WantedBy=default.target

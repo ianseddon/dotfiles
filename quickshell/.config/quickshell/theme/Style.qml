@@ -38,6 +38,10 @@ Singleton {
     readonly property int iconSize: 15
     readonly property int trayIconSize: 16
 
+    readonly property string clockFont: "Noto Serif Display"
+    readonly property int cardEnter: 220
+    readonly property int cardExit: 180
+
     readonly property int durationFast: 120
     readonly property int durationNormal: 200
     readonly property int easing: Easing.OutCubic

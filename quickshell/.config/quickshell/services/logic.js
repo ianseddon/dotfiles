@@ -16,8 +16,10 @@ const thresholds = {
 function cpuSample(statText) {
     const line = statText.split("\n").find(l => l.startsWith("cpu "));
     if (!line)
-        return { busy: 0, total: 0 };
+        return null;
     const fields = line.trim().split(/\s+/).slice(1).map(Number);
+    if (fields.length < 4 || !fields.every(Number.isFinite))
+        return null;
     const idle = fields[3] + (fields[4] || 0); // idle + iowait
     const total = fields.reduce((sum, value) => sum + value, 0);
     return { busy: total - idle, total: total };
@@ -30,6 +32,15 @@ function cpuPercent(previous, current) {
     return Math.round(100 * (current.busy - previous.busy) / total);
 }
 
+function appendSample(history, value, limit) {
+    return history.concat(value).slice(-limit);
+}
+
+function temperatureCelsius(text) {
+    const value = text.trim();
+    return /^-?\d+$/.test(value) ? Number(value) / 1000 : NaN;
+}
+
 function average(values) {
     if (values.length === 0)
         return 0;
@@ -40,13 +51,15 @@ function average(values) {
 function memory(meminfoText) {
     const field = name => {
         const match = meminfoText.match(new RegExp(`^${name}:\\s+(\\d+) kB`, "m"));
-        return match ? Number(match[1]) : 0;
+        return match ? Number(match[1]) : NaN;
     };
     const total = field("MemTotal");
     const used = total - field("MemAvailable");
+    if (!(total > 0 && used >= 0 && used <= total))
+        return null;
     const kibPerGib = 1024 * 1024;
     return {
-        percent: total > 0 ? Math.round(100 * used / total) : 0,
+        percent: Math.round(100 * used / total),
         usedGiB: used / kibPerGib,
         totalGiB: total / kibPerGib
     };
@@ -79,6 +92,30 @@ function cpuTemperatureInput(sensors) {
 
 // --- Volume and media -----------------------------------------------------
 
+function volumeStep(level, direction) {
+    return Math.min(1, Math.max(0, Math.round(level * 20 + direction) / 20));
+}
+
+function outputName(node) {
+    return node ? node.description || node.nickname || node.name || `#${node.id}` : "";
+}
+
+// Trim generic profile names only where the result still identifies a sink.
+function outputLabels(sinks) {
+    const full = sinks.map(outputName);
+    const short = full.map(name => name.replace(/ Analog Stereo$/, "")
+        .replace(/(?: (?:High Definition )?Audio Controller)? Digital Stereo \(HDMI\)$/, " HDMI")
+        .replace(/ HDMI(\/DP)? HDMI$/, " HDMI$1")
+        .replace(/ Controller$/, "").replace(/Dock Audio$/, "Dock") || name);
+    return short.map((label, i) => {
+        if (short.indexOf(label) === short.lastIndexOf(label))
+            return label;
+        if (full.indexOf(full[i]) === full.lastIndexOf(full[i]))
+            return full[i];
+        return `${full[i]} · #${sinks[i].id}`;
+    });
+}
+
 // Material Design icons from Symbols Nerd Font.
 function volumeIcon(volume, muted) {
     if (muted)
@@ -100,6 +137,33 @@ function elide(text, max) {
 function mediaLabel(title, artist, max) {
     const label = artist ? `${title} – ${artist}` : title;
     return elide(label, max);
+}
+
+function mediaCan(player, action) {
+    if (!player)
+        return false;
+    switch (action) {
+    case "previous": return player.canGoPrevious;
+    case "toggle": return player.canTogglePlaying;
+    case "next": return player.canGoNext;
+    default: return false;
+    }
+}
+
+function mediaAction(player, action) {
+    if (!mediaCan(player, action))
+        return;
+    switch (action) {
+    case "previous": player.previous(); break;
+    case "toggle": player.togglePlaying(); break;
+    case "next": player.next(); break;
+    }
+}
+
+function mediaHasProgress(player) {
+    return !!player && player.positionSupported && player.lengthSupported
+        && Number.isFinite(player.length) && player.length > 0
+        && Number.isFinite(player.position) && player.position >= 0;
 }
 
 // --- Calendar -------------------------------------------------------------
@@ -226,12 +290,13 @@ function batteryLevel(percent, charging, full) {
 }
 
 // Material Design Icons from Symbols Nerd Font.
-function batteryIcon(percent, charging, full) {
+function batteryIcon(battery) {
+    const {percent, charging, full, level} = battery;
     if (charging)
         return "\u{f0084}"; // battery-charging
     if (full || percent >= 95)
         return "\u{f0079}"; // battery
-    if (percent <= 10)
+    if (level === "critical")
         return "\u{f0083}"; // battery-alert
     const step = Math.max(1, Math.min(9, Math.round(percent / 10)));
     return String.fromCodePoint(0xf0079 + step); // battery-10 .. battery-90
@@ -239,12 +304,32 @@ function batteryIcon(percent, charging, full) {
 
 // Human-readable remaining time from UPower seconds, or "" when unknown.
 function batteryDuration(seconds) {
-    if (!seconds || seconds <= 0)
+    if (!Number.isFinite(seconds) || seconds <= 0)
         return "";
+    if (seconds < 30)
+        return "<1m";
     const totalMinutes = Math.round(seconds / 60);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
     if (hours > 0)
         return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
     return `${minutes}m`;
+}
+
+function batteryStatus(battery) {
+    const {full, charging, discharging, onBattery, timeRemaining} = battery;
+    if (full)
+        return onBattery ? "Full" : "Full on AC";
+    const time = batteryDuration(timeRemaining);
+    if (charging)
+        return time ? `Charging · ${time} to full` : "Charging";
+    if (discharging) {
+        const source = onBattery ? "On battery" : "Discharging";
+        return time ? `${source} · ${time} left` : source;
+    }
+    return onBattery ? "On battery" : "Plugged in";
+}
+
+function batteryRate(active, watts) {
+    return active && Number.isFinite(watts) && watts > 0.1 ? `${watts.toFixed(1)} W` : "";
 }

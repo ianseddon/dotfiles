@@ -11,6 +11,10 @@ Singleton {
     id: root
 
     readonly property int interval: 2000
+    readonly property int historySize: 60000 / interval
+    property var cpuHistory: []
+    property var memoryHistory: []
+    property var temperatureHistory: []
 
     property int cpu: 0
     // CPU averaged over the last 3 samples, so short spikes don't flash in the bar.
@@ -18,13 +22,14 @@ Singleton {
     property int memoryPercent: 0
     property real memoryUsedGiB: 0
     property real memoryTotalGiB: 0
-    property real temperature: 0
+    property real temperature: NaN
+    readonly property bool temperatureAvailable: Number.isFinite(temperature)
     property string temperatureInput: ""
     property string load: ""
 
     readonly property string cpuLevel: Logic.level("cpu", cpuAverage)
     readonly property string memoryLevel: Logic.level("memory", memoryPercent)
-    readonly property string temperatureLevel: temperatureInput ? Logic.level("temperature", temperature) : "normal"
+    readonly property string temperatureLevel: temperatureAvailable ? Logic.level("temperature", temperature) : "normal"
 
     property var previousSample: null
     property var recent: []
@@ -33,7 +38,6 @@ Singleton {
         interval: root.interval
         running: true
         repeat: true
-        triggeredOnStart: true
         onTriggered: {
             stat.reload();
             meminfo.reload();
@@ -49,10 +53,11 @@ Singleton {
         path: "/proc/stat"
         onLoaded: {
             const sample = Logic.cpuSample(text());
-            if (root.previousSample) {
+            if (sample && root.previousSample && sample.total > root.previousSample.total) {
                 root.cpu = Logic.cpuPercent(root.previousSample, sample);
-                root.recent = root.recent.concat([root.cpu]).slice(-3);
+                root.recent = Logic.appendSample(root.recent, root.cpu, 3);
                 root.cpuAverage = Logic.average(root.recent);
+                root.cpuHistory = Logic.appendSample(root.cpuHistory, root.cpuAverage, root.historySize);
             }
             root.previousSample = sample;
         }
@@ -64,7 +69,10 @@ Singleton {
         path: "/proc/meminfo"
         onLoaded: {
             const memory = Logic.memory(text());
+            if (!memory)
+                return;
             root.memoryPercent = memory.percent;
+            root.memoryHistory = Logic.appendSample(root.memoryHistory, memory.percent, root.historySize);
             root.memoryUsedGiB = memory.usedGiB;
             root.memoryTotalGiB = memory.totalGiB;
         }
@@ -81,7 +89,14 @@ Singleton {
         id: temperatureFile
 
         path: root.temperatureInput
-        onLoaded: root.temperature = Number(text()) / 1000
+        onLoaded: {
+            root.temperature = Logic.temperatureCelsius(text());
+            root.temperatureHistory = root.temperatureAvailable ? Logic.appendSample(root.temperatureHistory, root.temperature, root.historySize) : [];
+        }
+        onLoadFailed: {
+            root.temperature = NaN;
+            root.temperatureHistory = [];
+        }
     }
 
     // Finds the CPU package sensor once: hwmon numbers change between boots.

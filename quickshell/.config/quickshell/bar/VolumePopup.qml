@@ -2,148 +2,256 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Services.Pipewire
 import "../theme"
 import "../services"
 import "../services/logic.js" as Logic
 
-// The level, the output device, and a way to the full mixer.
-Popup {
+StatusPanel {
     id: root
 
-    Column {
-        spacing: Style.spaceMd
+    readonly property int rowHeight: 28
+    readonly property var names: Logic.outputLabels(Audio.sinks)
+    readonly property bool dragging: drag.pressed
+    signal dismiss
 
-        Row {
-            spacing: Style.spaceMd
+    title: "Volume"
+    maxRowsHeight: level.height + 2 * Style.border + output.height + 4 * rowHeight + mixer.height
+
+    Item {
+        id: level
+
+        width: parent.width
+        height: 56
+        enabled: root.open && Audio.ready
+
+        Icon {
+            id: mute
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: 26
+            height: 34
+            font.pixelSize: 20
+            text: Logic.volumeIcon(Audio.volume, Audio.muted)
+            color: Audio.muted ? Theme.red : muteHover.hovered ? Theme.accent : Theme.foreground
+
+            HoverHandler {
+                id: muteHover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: Audio.toggleMute()
+            }
+        }
+
+        Item {
+            id: rail
+
+            anchors.left: mute.right
+            anchors.leftMargin: 10
+            anchors.right: percent.left
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            height: 40
+
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+
+                Repeater {
+                    model: 20
+
+                    Rectangle {
+                        id: cell
+
+                        required property int index
+                        width: (rail.width - 19 * 3) / 20
+                        height: 24
+                        radius: 2
+                        color: Theme.muted
+
+                        Rectangle {
+                            width: parent.width * Math.max(0, Math.min(1, Audio.volume * 20 - cell.index))
+                            height: parent.height
+                            radius: 2
+                            color: Audio.muted ? Qt.alpha(Theme.foreground, 0.5) : Theme.accent
+                        }
+                    }
+                }
+            }
+
+            MouseArea {
+                id: drag
+
+                property var sink
+                anchors.fill: parent
+                preventStealing: true
+                cursorShape: Qt.PointingHandCursor
+
+                function adjust(x: real): void {
+                    if (sink && sink === Audio.sink && root.open)
+                        Audio.setVolume(x / width);
+                }
+
+                onPressed: mouse => {
+                    sink = Audio.sink;
+                    adjust(mouse.x);
+                }
+                onPositionChanged: mouse => {
+                    if (pressed)
+                        adjust(mouse.x);
+                }
+                onReleased: sink = null
+                onCanceled: sink = null
+
+                Connections {
+                    target: Audio
+                    function onSinkChanged() {
+                        drag.sink = null;
+                    }
+                }
+            }
+
+            WheelSteps {
+                onStep: direction => Audio.setVolume(Logic.volumeStep(Audio.volume, direction))
+            }
+        }
+
+        Label {
+            id: percent
+
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 46
+            horizontalAlignment: Text.AlignRight
+            text: Audio.ready ? `${Math.round(Audio.volume * 100)}%` : "—"
+            color: Theme.brightForeground
+            font.family: Theme.fontMono
+            font.pixelSize: 16
+            font.weight: Font.Medium
+        }
+    }
+
+    Divider {}
+
+    Label {
+        id: output
+
+        width: parent.width
+        height: 28
+        text: devices.count ? "Output" : "No outputs available"
+        color: Qt.alpha(Theme.foreground, 0.8)
+        font.family: Theme.fontMono
+        font.pixelSize: Style.fontSizeSmall
+    }
+
+    ListView {
+        id: devices
+
+        width: parent.width
+        height: Math.min(4, count) * root.rowHeight
+        clip: true
+        enabled: root.open
+        boundsBehavior: Flickable.StopAtBounds
+        model: Audio.sinks
+        currentIndex: Audio.sinks.indexOf(Audio.sink)
+        delegate: Item {
+            id: device
+
+            required property int index
+            required property var modelData
+            readonly property bool current: modelData === Audio.sink
+            width: devices.width
+            height: root.rowHeight
 
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Logic.volumeIcon(Audio.volume, Audio.muted)
-                color: Audio.muted ? Theme.red : Theme.foreground
-
-                TapHandler {
-                    onTapped: Audio.toggleMute()
-                }
+                width: 18
+                text: device.current ? "\u{f043e}" : "\u{f043d}"
+                color: device.current ? Theme.accent : Qt.alpha(Theme.foreground, 0.7)
             }
-
-            Item {
-                id: slider
-
-                anchors.verticalCenter: parent.verticalCenter
-                width: 220
-                height: 16
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
-                    height: 4
-                    radius: 2
-                    color: Theme.lighterBackground
-
-                    Rectangle {
-                        width: parent.width * Audio.volume
-                        height: parent.height
-                        radius: 2
-                        color: Audio.muted ? Theme.muted : Theme.accent
-                    }
-                }
-
-                Rectangle {
-                    x: slider.width * Audio.volume - width / 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 12
-                    height: 12
-                    radius: 6
-                    color: Theme.brightForeground
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onPressed: mouse => Audio.setVolume(mouse.x / width)
-                    onPositionChanged: mouse => {
-                        if (pressed)
-                            Audio.setVolume(mouse.x / width);
-                    }
-                }
-            }
-
             Label {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                text: `${Math.round(Audio.volume * 100)}%`
+                x: 28
+                width: parent.width - x
+                height: parent.height
+                text: root.names[device.index] ?? ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: device.current || sinkHover.hovered ? Theme.lightForeground : Qt.alpha(Theme.foreground, 0.88)
             }
-        }
-
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.lighterBackground
-        }
-
-        Label {
-            text: "Output"
-            color: Theme.darkForeground
-            font.pixelSize: Style.fontSizeSmall
-        }
-
-        Repeater {
-            model: Audio.sinks
-
-            Row {
-                id: sinkRow
-
-                required property PwNode modelData
-                readonly property bool current: modelData === Audio.sink
-
-                spacing: Style.spaceSm
-
-                Icon {
-                    text: sinkRow.current ? "\u{f043e}" : "\u{f043d}"
-                    color: sinkRow.current ? Theme.accent : Theme.darkForeground
-                }
-
-                Label {
-                    text: sinkRow.modelData.description || sinkRow.modelData.nickname || sinkRow.modelData.name
-                    color: sinkRow.current ? Theme.foreground : sinkHover.hovered ? Theme.foreground : Theme.darkForeground
-                }
-
-                HoverHandler {
-                    id: sinkHover
-
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                TapHandler {
-                    onTapped: Audio.useSink(sinkRow.modelData)
-                }
-            }
-        }
-
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.lighterBackground
-        }
-
-        Label {
-            text: "Open the mixer (pavucontrol)"
-            color: mixerHover.hovered ? Theme.accent : Theme.darkForeground
-            font.pixelSize: Style.fontSizeSmall
 
             HoverHandler {
-                id: mixerHover
-
+                id: sinkHover
                 cursorShape: Qt.PointingHandCursor
             }
-
             TapHandler {
                 onTapped: {
-                    Quickshell.execDetached(["pavucontrol"]);
-                    root.open = false;
+                    if (device.modelData && Audio.sinks.includes(device.modelData))
+                        Audio.useSink(device.modelData);
+                }
+            }
+
+            readonly property bool showTip: root.open && sinkHover.hovered && !devices.moving
+            onShowTipChanged: {
+                if (!showTip)
+                    tip.open = false;
+            }
+            Timer {
+                running: device.showTip
+                interval: 650
+                onTriggered: tip.open = true
+            }
+            Popup {
+                id: tip
+
+                owner: device
+                interactive: false
+                padding: Style.spaceSm
+                Label {
+                    text: Logic.outputName(device.modelData)
+                    textFormat: Text.PlainText
+                    font.pixelSize: Style.fontSizeSmall
+                    width: Math.min(implicitWidth, 310)
+                    wrapMode: Text.Wrap
                 }
             }
         }
+    }
+
+    Divider {}
+
+    Item {
+        id: mixer
+
+        width: parent.width
+        height: 41
+        enabled: root.open
+        Label {
+            height: parent.height
+            text: "Open mixer"
+            color: mixerHover.hovered ? Theme.accent : Theme.foreground
+            font.pixelSize: 12
+        }
+        Icon {
+            anchors.right: parent.right
+            height: parent.height
+            text: "\u{f03cc}"
+            color: Theme.accent
+        }
+        HoverHandler {
+            id: mixerHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        TapHandler {
+            onTapped: {
+                Quickshell.execDetached(["pavucontrol"]);
+                root.dismiss();
+            }
+        }
+    }
+
+    component Divider: Rectangle {
+        width: parent.width
+        height: Style.border
+        color: Theme.lighterBackground
     }
 }

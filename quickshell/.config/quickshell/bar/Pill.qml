@@ -12,6 +12,7 @@ Rectangle {
     id: root
 
     default property alias content: row.data
+    property bool alignRight: false
     property int padding: Style.spaceMd
     property alias spacing: row.spacing
     readonly property bool hovered: hover.hovered
@@ -50,7 +51,10 @@ Rectangle {
     RowLayout {
         id: row
 
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenter: root.alignRight ? undefined : parent.horizontalCenter
+        anchors.right: root.alignRight ? parent.right : undefined
+        anchors.rightMargin: root.padding
         spacing: Style.spaceMd
     }
 }

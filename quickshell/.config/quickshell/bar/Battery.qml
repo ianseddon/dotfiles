@@ -6,47 +6,48 @@ import "../theme"
 import "../services"
 import "../services/logic.js" as Logic
 
-// Battery: icon at rest; percentage slides out on hover, or by itself while
-// low. Hidden on desktops without a laptop battery.
 RowLayout {
     id: root
 
+    required property CardState display
+    readonly property bool hovered: pointer.hovered
+    readonly property bool pressed: tap.pressed
+
     visible: Battery.present
-    spacing: Style.spaceSm
+    onVisibleChanged: {
+        if (!visible)
+            display.dismiss();
+    }
+    spacing: Style.spaceXs
+    Layout.leftMargin: -Style.spaceXs
+    Layout.rightMargin: -Style.spaceXs
+    Layout.preferredHeight: Style.barHeight
 
     HoverHandler {
         id: pointer
-
         cursorShape: Qt.PointingHandCursor
     }
 
-    HoverState {
-        id: hover
-
-        hovered: pointer.hovered && !popup.open
-    }
-
     TapHandler {
-        onTapped: popup.open = !popup.open
+        id: tap
+        onTapped: root.display.toggle(false)
     }
 
     Icon {
-        text: Logic.batteryIcon(Battery.percent, Battery.charging, Battery.full)
-        color: Battery.level !== "normal" ? Theme.levelColour(Battery.level) : Battery.charging ? Theme.green : pointer.hovered ? Theme.foreground : Theme.darkForeground
+        Layout.leftMargin: Style.spaceXs
+        Layout.rightMargin: Style.spaceXs
+        text: Logic.batteryIcon(Battery)
+        color: Battery.level !== "normal" ? Theme.levelColour(Battery.level) : Battery.charging ? Theme.green : pointer.hovered || root.display.open ? Theme.accent : Theme.darkForeground
     }
 
     Reveal {
-        shown: hover.revealed || Battery.level !== "normal"
+        shown: Battery.level !== "normal"
 
         Label {
             text: `${Battery.percent}%`
-            color: Battery.level !== "normal" ? Theme.levelColour(Battery.level) : Theme.foreground
+            color: Theme.levelColour(Battery.level)
+            font.family: Theme.fontMono
+            font.pixelSize: 12
         }
-    }
-
-    BatteryPopup {
-        id: popup
-
-        owner: root
     }
 }

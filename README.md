@@ -27,7 +27,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `herdr` | The retired herdr TUI's config and plugins, kept for firstmate (see [Herdr](#herdr)) | | | ✓ |
 | `hyprland`, `rofi`, `ghostty`, `voxtype`, `fontconfig` | The desktop session (`hyprland/.config/hypr/hosts/<hostname>.lua` holds per-machine GPU, display, and laptop overrides) | ✓ | ✓ | |
 | `theme` | The `theme` command: colour themes and fonts (see [Theme](#theme)) | ✓ | ✓ | |
-| `quickshell` | The desktop shell and greetd greeter (see [Shell](#shell)) | ✓ | ✓ | |
+| `quickshell` | The desktop shell, greetd greeter and session locker (see [Shell](#shell)) | ✓ | ✓ | |
 | `vicinae` | The launcher on trial (see [Launcher](#launcher)) | ✓ | ✓ | |
 | `proton-pass` | SSH agent serving keys from Proton Pass | ✓ | | |
 | `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | | |
@@ -121,7 +121,7 @@ One command sets the desktop's colour scheme, and another sets its fonts. The tw
 
 ```bash
 theme list                          # the current theme is marked
-theme set tokyo-night               # also: kanagawa, gruvbox-material, oxocarbon
+theme set tokyo-night               # or choose Set Theme in Vicinae
 theme font                          # the mono and sans families in use
 theme font mono "JetBrains Mono"    # any installed family (fc-list : family)
 theme check                         # validate every theme without switching
@@ -129,10 +129,12 @@ theme check                         # validate every theme without switching
 
 **Colours.** A theme is a folder in `theme/.config/theme/themes/<name>/`, holding a `colors.toml` in [Omarchy's palette format](https://github.com/basecamp/omarchy/blob/master/docs/theming.md).
 
-- **Omarchy themes:** an Omarchy theme folder can be copied into `~/.config/theme/themes/` and used as is.
+- The [Omarchy collection](https://github.com/omacom/omarchy/tree/94e09f0f6a71cba0e4b9137696afcdb798de67b7/themes) supplies [MIT-licensed](docs/desktop-shell/LICENSE.omarchy) palettes for Catppuccin, Everforest and Nord. Kanagawa and Tokyo Night keep their local colours and native Neovim ports. To add another theme, copy just its `colors.toml` into a new theme folder and run `theme check`.
 - **Theme files:** other files in a theme folder replace the generated file of the same name. This is how a theme uses an app's native port.
 - **Templates:** each target app has a template in `templates/`, with placeholders like `{{ accent }}`, `{{ accent_strip }}` (no `#`) and `{{ accent_rgb }}`.
 - **Generated files:** `theme set` writes them to `~/.local/state/theme/current/`, and the app configs include them from there. Switching therefore never changes a tracked file.
+
+**T3 Code.** After opening T3 Code for the first time, run `theme set "$(theme current)"` and select **Dotfiles** in T3 Code with appearance set to **System**. The `32-t3-code` hook updates `~/.t3/userdata/themes/dotfiles.json` on each switch.
 
 **Fonts.** `theme font` writes `~/.local/state/theme/fonts.conf`, which `fontconfig/fonts.conf` includes ahead of its defaults (Mononoki Nerd Font, Inter). Delete that file to return to the defaults.
 
@@ -169,6 +171,23 @@ The login screen runs as the `greeter` user, which can't read `~`, so `system/gr
 sudo ./system/greetd/install
 theme set "$(theme current)"
 ```
+
+**City Lights** shares `greeter/AuthView.qml` across three Quickshell entry points. `greeter/shell.qml` runs under greetd and launches Hyprland through UWSM. [qylock](https://github.com/Darkkal44/qylock) loads `Main.qml` and supplies the session account and authentication backend. To make the theme available in a local qylock checkout, link the whole directory so its artwork and shared palette stay together.
+
+```bash
+# From the qylock checkout, with quickshell stowed
+ln -s "$HOME/.config/quickshell/greeter" themes/city-lights
+```
+
+This only registers the theme. Hypridle uses the locker selected by `lock_cmd` in `hypridle.conf`. The qylock adapter was tested with [4bf1400](https://github.com/Darkkal44/qylock/tree/4bf1400a0383695fb6d3e12b28c35f996a3db9a4) on Wayland.
+
+Hypridle starts `quickshell-lock.service` on idle and before suspend. The service runs independently of the launcher and falls back to Hyprlock if Quickshell fails to start. Hypridle waits for Hyprland to confirm the lock before sleep. To lock immediately, run `loginctl lock-session`.
+
+After stowing `quickshell` and `hyprland`, run `systemctl --user daemon-reload` and `systemctl --user restart hypridle` to pick up changes. Leave the lock service disabled at login. Hypridle starts it on demand.
+
+The locker uses the Wayland session lock protocol and the existing `/etc/pam.d/hyprlock` policy for the current user. Each display gets a single desktop snapshot blurred in memory with `grim` and ImageMagick. If capture fails or takes longer than 350 ms, the theme background takes its place.
+
+Run `quickshell/tests/lock-smoke` to test password rejection, clearing and retry in a private headless Sway session with a temporary PAM policy. It requires Sway, wtype, Python 3 and pam_exec.
 
 Tests and lint, from the repo root:
 
@@ -221,11 +240,13 @@ sudo install -Dm 0644 system/pacman/hooks/vicinae-no-capability.hook /etc/pacman
 paru -S vicinae-bin
 stow --no-folding --target="$HOME" vicinae
 printf '{\n\t"imports": ["dotfiles.jsonc"]\n}\n' > ~/.config/vicinae/settings.json   # if it doesn't exist yet
-systemctl --user enable --now vicinae
+systemctl --user daemon-reload
+systemctl --user enable --now vicinae vicinae-theme.path
+theme set "$(theme current)"
 ```
 
 - **Settings:** Vicinae rewrites `settings.json` itself, so the tracked settings live in `dotfiles.jsonc`, which `settings.json` imports and Vicinae never touches. They select the `dotfiles` theme and the system UI font.
-- **Theme:** the `35-vicinae` theme hook installs the palette as `~/.local/share/vicinae/themes/dotfiles.toml`.
+- **Theme switching** — Open **Set Theme** to choose a desktop palette. The script replaces Vicinae’s built-in command in search and reads `theme list` each time. Selecting a palette runs `theme set`. The `35-vicinae` hook keeps Vicinae in sync, and the user path unit handles changes made directly to Vicinae’s saved theme.
 - **Capability:** the package gives its input helper `cap_dac_override`, which lets it bypass every file permission. This user is in the `input` group, which is all the helper needs, so the pacman hook removes the capability after every install and upgrade.
 
 ## Backups

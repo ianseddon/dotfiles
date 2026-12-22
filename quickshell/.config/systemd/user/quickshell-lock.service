@@ -1,0 +1,10 @@
+[Unit]
+Description=Quickshell session locker
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+Slice=session.slice
+# Keep the locker independent of the caller. Fall back on startup failure.
+ExecStart=/bin/sh -c '/usr/bin/qs -n -p "%h/.config/quickshell/lock" || exec /usr/bin/hyprlock'

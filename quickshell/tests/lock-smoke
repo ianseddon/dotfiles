@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Exercise a real Wayland lock and PAM conversation on a disposable display.
+set -euo pipefail
+cd "$(dirname "$0")"
+runtime=$(mktemp -d /tmp/lock-test.XXXXXXXX)
+cleanup() {
+    if [[ -n ${locker:-} ]]; then kill "$locker" 2>/dev/null || true; fi
+    if [[ -n ${compositor:-} ]]; then kill "$compositor" 2>/dev/null || true; fi
+    rm -rf "$runtime"
+}
+trap cleanup EXIT
+
+unset WAYLAND_SOCKET DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
+export XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY=wayland-1
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software
+printf 'xwayland disable\noutput * mode 1280x720\n' > "$runtime/sway.conf"
+sway -c "$runtime/sway.conf" &
+compositor=$!
+for _ in {1..50}; do
+    [[ -S $runtime/$WAYLAND_DISPLAY ]] && break
+    sleep .1
+done
+[[ -S $runtime/$WAYLAND_DISPLAY ]]
+
+# Only the temporary copy sees the test policy. Never try a password on system PAM.
+cp -RL ../.config/quickshell/lock "$runtime/lock"
+sed -i "s|config: \"hyprlock\"|configDirectory: \"$runtime\"; config: \"testpam\"|" "$runtime/lock/shell.qml"
+grep -q 'config: "testpam"' "$runtime/lock/shell.qml"
+cat > "$runtime/check" <<'PY'
+#!/usr/bin/python3
+import sys
+from pathlib import Path
+with Path(__file__).with_name("attempts").open("ab") as attempts:
+    attempts.write(b".")
+sys.exit(sys.stdin.buffer.read().rstrip(b"\x00") != b"sample")
+PY
+chmod +x "$runtime/check"
+echo "auth required pam_exec.so quiet expose_authtok $runtime/check" > "$runtime/testpam"
+qs -n -p "$runtime/lock" &
+locker=$!
+sleep 1
+wtype -s 200 wrong -k Return -s 500
+kill -0 "$locker"
+[[ $(cat "$runtime/attempts") == . ]]
+wtype -s 200 discarded -k Escape -k Return -s 300
+kill -0 "$locker"
+[[ $(cat "$runtime/attempts") == . ]]
+wtype -s 200 sample -k Return
+timeout 5 tail --pid="$locker" -f /dev/null
+wait "$locker"
+locker=
+[[ $(cat "$runtime/attempts") == .. ]]

@@ -6,65 +6,68 @@ import "../theme"
 import "../services"
 import "../services/logic.js" as Logic
 
-// Volume: the level slides out on hover or scroll; "muted" stays while muted.
-// Scroll changes it by 5%, right-click mutes, click opens the mixer.
 RowLayout {
     id: root
 
+    required property CardState display
+    readonly property bool hovered: pointer.hovered || scrolling.running
+    readonly property bool pressed: tap.pressed
+
     spacing: Style.spaceSm
+    Layout.leftMargin: -Style.spaceXs
+    Layout.rightMargin: -Style.spaceXs
+    Layout.preferredHeight: Style.barHeight
 
     HoverHandler {
         id: pointer
-
         cursorShape: Qt.PointingHandCursor
     }
 
-    HoverState {
-        id: hover
-
-        hovered: (pointer.hovered || scrolling.running) && !popup.open
-    }
-
-    Timer {
-        id: scrolling
-
-        interval: 1500
-    }
-
     TapHandler {
+        id: tap
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onTapped: (point, button) => {
             if (button === Qt.RightButton)
                 Audio.toggleMute();
             else
-                popup.open = !popup.open;
+                root.display.toggle(false);
         }
     }
 
     WheelSteps {
         onStep: direction => {
-            Audio.setVolume(Math.round((Audio.volume + direction * 0.05) * 20) / 20);
-            scrolling.restart();
+            if (Audio.ready) {
+                Audio.setVolume(Logic.volumeStep(Audio.volume, direction));
+                scrolling.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: scrolling
+        interval: 1500
+    }
+
+    Connections {
+        target: root.display
+        function onSuppressedChanged() {
+            if (root.display.suppressed)
+                scrolling.stop();
         }
     }
 
     Icon {
+        Layout.leftMargin: Style.spaceXs
+        Layout.rightMargin: Style.spaceXs
         text: Logic.volumeIcon(Audio.volume, Audio.muted)
-        color: Audio.muted ? Theme.red : pointer.hovered ? Theme.foreground : Theme.darkForeground
+        color: Audio.muted ? Theme.red : pointer.hovered || root.display.open ? Theme.accent : Theme.darkForeground
     }
 
     Reveal {
-        shown: hover.revealed || Audio.muted
-
+        shown: Audio.muted
         Label {
-            text: Audio.muted ? "muted" : `${Math.round(Audio.volume * 100)}%`
-            color: Audio.muted ? Theme.red : Theme.foreground
+            text: "muted"
+            color: Theme.red
         }
-    }
-
-    VolumePopup {
-        id: popup
-
-        owner: root
     }
 }

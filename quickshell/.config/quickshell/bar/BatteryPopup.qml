@@ -6,8 +6,7 @@ import "../theme"
 import "../services"
 import "../services/logic.js" as Logic
 
-// Battery details and power-profile selector.
-Popup {
+StatusPanel {
     id: root
 
     readonly property var profiles: [
@@ -26,108 +25,164 @@ Popup {
                 }
             ] : [])]
 
-    readonly property string statusText: {
-        const remaining = Logic.batteryDuration(Battery.timeRemaining);
-        const watts = Battery.changeRate > 0.1 ? ` (${Battery.changeRate.toFixed(1)} W)` : "";
-        if (Battery.full)
-            return "Full";
-        if (Battery.charging)
-            return remaining ? `Charging · ${remaining} to full${watts}` : `Charging${watts}`;
-        return remaining ? `${remaining} remaining${watts}` : `On battery${watts}`;
+    readonly property int rowHeight: 28
+    readonly property bool pressed: press.active
+    readonly property color tint: Battery.level !== "normal" ? Theme.levelColour(Battery.level) : Battery.charging ? Theme.green : Theme.accent
+
+    title: "Battery"
+    caption: Battery.healthSupported ? `Health ${Battery.healthPercent}%` : ""
+    maxRowsHeight: reading.height + heading.height + 3 * rowHeight + bottomPadding.height
+
+    PointHandler {
+        id: press
+        acceptedButtons: Qt.LeftButton
     }
 
-    Column {
-        spacing: Style.spaceMd
+    Item {
+        id: reading
 
-        Column {
-            spacing: Style.spaceXs
+        width: parent.width
+        height: 79
 
-            Row {
-                spacing: Style.spaceSm
+        Rectangle {
+            id: pack
 
-                Label {
-                    text: "Battery"
-                    color: Theme.brightForeground
-                    font.weight: Font.DemiBold
-                }
-
-                Label {
-                    text: `${Battery.percent}%   ${root.statusText}`
-                    color: Theme.darkForeground
-                }
-            }
+            anchors.verticalCenter: parent.verticalCenter
+            width: 104
+            height: 38
+            radius: Style.radiusSmall
+            border.width: 2
+            border.color: Qt.alpha(Theme.foreground, 0.68)
+            color: "transparent"
 
             Rectangle {
-                width: 240
-                height: 4
+                anchors.verticalCenter: parent.verticalCenter
+                x: parent.width + 2
+                width: 4
+                height: 14
                 radius: 2
-                color: Theme.lighterBackground
+                color: pack.border.color
+            }
+            Row {
+                anchors.centerIn: parent
+                spacing: 3
+                Repeater {
+                    model: 10
+                    Rectangle {
+                        id: cell
 
-                Rectangle {
-                    width: parent.width * (Battery.percent / 100)
-                    height: parent.height
-                    radius: 2
-                    color: Battery.level !== "normal" ? Theme.levelColour(Battery.level) : Battery.charging ? Theme.green : Theme.accent
+                        required property int index
+                        height: pack.height - Style.spaceMd
+                        width: (pack.width - Style.spaceMd - 9 * 3) / 10
+                        radius: 1.5
+                        color: Theme.muted
 
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: Style.durationNormal
+                        Rectangle {
+                            width: parent.width * Math.max(0, Math.min(1, Battery.percent / 10 - cell.index))
+                            height: parent.height
+                            radius: parent.radius
+                            color: root.tint
                         }
                     }
                 }
             }
-
-            Label {
-                visible: Battery.healthSupported
-                text: `Health ${Battery.healthPercent}%`
-                color: Theme.darkForeground
-                font.pixelSize: Style.fontSizeSmall
-            }
         }
 
+        Column {
+            x: pack.width + Style.spaceXl
+            width: parent.width - x
+            anchors.verticalCenter: parent.verticalCenter
+
+            Item {
+                width: parent.width
+                height: 30
+                Label {
+                    id: percent
+
+                    height: parent.height
+                    text: `${Battery.percent}%`
+                    color: Battery.level !== "normal" ? root.tint : Theme.brightForeground
+                    font.family: Theme.fontMono
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 24
+                }
+                Label {
+                    anchors.right: parent.right
+                    anchors.baseline: percent.baseline
+                    text: Logic.batteryRate(Battery.charging || Battery.discharging, Battery.changeRate)
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
+                    opacity: 0.88
+                }
+            }
+            Label {
+                width: parent.width
+                height: 20
+                text: Logic.batteryStatus(Battery)
+                textFormat: Text.PlainText
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    Item {
+        id: heading
+
+        width: parent.width
+        height: 30
         Rectangle {
             width: parent.width
-            height: 1
-            color: Theme.lighterBackground
+            height: Style.border
+            color: Theme.muted
         }
-
         Label {
-            text: "Power Profile"
-            color: Theme.darkForeground
+            y: 10
+            text: "Power profile"
+            font.family: Theme.fontMono
             font.pixelSize: Style.fontSizeSmall
+            opacity: 0.85
         }
+    }
 
-        Repeater {
-            model: root.profiles
+    Repeater {
+        model: root.profiles
 
-            Row {
-                id: profileRow
+        Item {
+            id: row
 
-                required property var modelData
-                readonly property bool current: modelData.id === Battery.profile
+            required property var modelData
+            readonly property bool current: modelData.id === Battery.profile
+            width: parent.width
+            height: root.rowHeight
+            enabled: root.open && Battery.present
 
-                spacing: Style.spaceSm
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                text: row.current ? "\u{f043e}" : "\u{f043d}"
+                color: row.current ? Theme.accent : Qt.alpha(Theme.foreground, 0.7)
+            }
+            Label {
+                x: 28
+                height: parent.height
+                text: row.modelData.label
+                color: row.current || pointer.hovered ? Theme.lightForeground : Qt.alpha(Theme.foreground, 0.88)
+            }
 
-                Icon {
-                    text: profileRow.current ? "\u{f043e}" : "\u{f043d}"
-                    color: profileRow.current ? Theme.accent : Theme.darkForeground
-                }
-
-                Label {
-                    text: profileRow.modelData.label
-                    color: profileRow.current ? Theme.foreground : profileHover.hovered ? Theme.foreground : Theme.darkForeground
-                }
-
-                HoverHandler {
-                    id: profileHover
-
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                TapHandler {
-                    onTapped: Battery.setProfile(profileRow.modelData.id)
-                }
+            HoverHandler {
+                id: pointer
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: Battery.setProfile(row.modelData.id)
             }
         }
+    }
+
+    Item {
+        id: bottomPadding
+        width: parent.width
+        height: Style.spaceXs
     }
 }

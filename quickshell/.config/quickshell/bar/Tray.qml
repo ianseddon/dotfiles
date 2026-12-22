@@ -22,7 +22,7 @@ RowLayout {
     HoverState {
         id: drawer
 
-        hovered: pointer.hovered || menu.open
+        hovered: root.enabled ? pointer.hovered || menu.open : revealed
         showDelay: 0
         hideDelay: Style.drawerDelay
     }

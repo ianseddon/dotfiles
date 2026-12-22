@@ -3,6 +3,11 @@
   "env": {
     "ANTHROPIC_BASE_URL": "https://cliproxyapi.ians.cloud"
   },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "model": "opus",
   "enabledPlugins": {
     "claude-code-wakatime@wakatime": true,

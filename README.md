@@ -33,7 +33,7 @@ Each top-level directory is a Stow package, mirroring `$HOME`.
 | `borgmatic` | Hourly backups of `~` to BorgBase (see [Backups](#backups)) | ✓ | | |
 | `commitizen` | Commit message conventions | ✓ | ✓ | ✓ |
 
-`system/` (`greetd`, `pam`, and `pacman`) holds system files installed into `/etc` rather than stowed. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds design notes.
+`system/` (`greetd`, `pam`, and `pacman`) holds system files installed into `/etc` rather than stowed. `skills` isn't a Stow package either: it holds my own agent skills (see [Agents](#agents)), and `docs` holds the [desktop shell's design](docs/desktop-shell/README.md), the [PR review workflow](docs/pr-review.md) and the [M75q's installation guide](docs/m75q-arch-install.md).
 
 Packages whose app writes its own state next to the config are stowed with `--no-folding`, so only the tracked files are links and the directory stays real. `agents` and `gh` are stowed without it: their directories are links on purpose.
 
@@ -158,12 +158,15 @@ theme check                         # validate every theme without switching
 | Hook | What it updates |
 |---|---|
 | Hyprland | Its borders, via `hyprctl reload`. |
+| Quickshell | It re-reads the palette and the fonts. |
+| nvim | Running instances load the theme's colour scheme. |
+| Vicinae, T3 Code | Their generated `dotfiles` theme. |
 | GTK and libadwaita | gsettings points at the generic font names, and its light or dark mode follows the theme. |
 | herdr-app | Its theme (`themes/current.json`) and its fonts (`settings.json`). It does not read fontconfig's aliases, so the hook gives it the resolved family names. |
 | Ghostty | It reloads on `SIGUSR2`. |
 | The login screen | It gets a copy of the palette. |
 
-hyprlock reads its colours each time it starts. bat, delta and the Tide prompt use the terminal's 16 colours, so they follow the theme through the terminal's palette.
+hyprlock reads its colours each time it starts. Terminal apps (fish, the Tide prompt, fzf, bat, delta, gh-dash, tuicr, Hunk, pi and Claude Code) use the terminal's 16 colours, so they follow the theme on the M75q too. Hunk and pi read the colours when they start, so restart them after a switch.
 
 The login screen runs as the `greeter` user, which can't read `~`, so `system/greetd/install` copies the Quickshell greeter to `/etc/greetd/quickshell` and sets up `/var/lib/greeter-theme` (where the greeter hook copies the active palette):
 
@@ -199,9 +202,10 @@ shellcheck theme/.config/theme/hooks/*
 
 ## Shell
 
-The desktop shell is [Quickshell](https://quickshell.org/) (`sudo pacman -S quickshell`). The design is in [docs/desktop-shell/](docs/desktop-shell/). It is the bar (replacing Waybar), plus the shared theme and style values and a theme preview. The bar is calm at rest and shows detail on hover or click; values and indicators appear by themselves only when something needs attention (see [SPEC-bar.md](docs/desktop-shell/SPEC-bar.md)).
+The desktop shell is [Quickshell](https://quickshell.org/). The design is in [docs/desktop-shell/](docs/desktop-shell/). It is the bar, the login screen and the session locker, plus the shared theme and style values and a theme preview. The bar is calm at rest and shows detail on hover or click; values and indicators appear by themselves only when something needs attention.
 
 ```bash
+sudo pacman -S --needed quickshell grim imagemagick   # the last two blur the lock screen
 stow --target="$HOME" quickshell             # folded: ~/.config/quickshell links to the package
 systemctl --user enable --now quickshell     # starts with the Hyprland session
 qs ipc call theme preview                    # show or hide the palette and fonts
@@ -248,6 +252,22 @@ theme set "$(theme current)"
 - **Settings:** Vicinae rewrites `settings.json` itself, so the tracked settings live in `dotfiles.jsonc`, which `settings.json` imports and Vicinae never touches. They select the `dotfiles` theme and the system UI font.
 - **Theme switching** — Open **Set Theme** to choose a desktop palette. The script replaces Vicinae’s built-in command in search and reads `theme list` each time. Selecting a palette runs `theme set`. The `35-vicinae` hook keeps Vicinae in sync, and the user path unit handles changes made directly to Vicinae’s saved theme.
 - **Capability:** the package gives its input helper `cap_dac_override`, which lets it bypass every file permission. This user is in the `input` group, which is all the helper needs, so the pacman hook removes the capability after every install and upgrade.
+
+## Dictation
+
+[Voxtype](https://voxtype.io) types what you say into the focused window. `Alt+Space` starts and stops it, or hold Right Alt while you speak. The bar shows a microphone while it records or transcribes. Transcription runs locally on the CPU with NVIDIA's Parakeet model, which needs Voxtype's ONNX build. Use the AVX2 variant, because neither machine's CPU supports AVX-512.
+
+```bash
+VOXTYPE_VARIANTS=onnx-avx2 paru -S --rebuild voxtype-bin
+sudo pacman -S --needed wtype
+stow --no-folding --target="$HOME" voxtype
+sudo voxtype setup onnx --enable
+voxtype setup --download --model parakeet-tdt-0.6b-v3-int8 --no-post-install
+voxtype setup systemd      # installs the user service
+voxtype setup check
+```
+
+If it types nothing, run `voxtype setup check`, then read `journalctl --user -u voxtype -f`.
 
 ## Backups
 
@@ -455,11 +475,11 @@ jq '.cpa = {type: "api_key", key: "!fish -c '\''agent-secret CLIPROXYAPI_API_KEY
 
 SSH keys live in Proton Pass, vault `SSH`, and only the desktop serves them: `proton-pass-agent.service` runs `pass-cli ssh-agent` on `$XDG_RUNTIME_DIR/proton-pass-agent.sock`, and `~/.ssh/config` (not tracked) points `IdentityAgent` there and names each host's key by its `.pub` file with `IdentitiesOnly yes`. New or rotated keys appear within 30 seconds of being saved to the vault. The CLI is never signed in on M75q, where agents run unattended. Keys must be stored without a passphrase (the vault encrypts them); the agent skips passphrase-protected ones. The CLI signs in with a personal access token that can only view the `SSH` vault, not the whole account, so the session stored on the desktop can't read the other vaults. Tokens last at most a year: renew with `pass-cli personal-access-token renew` (from a full `pass-cli login`, then switch back). New keys are added in the Proton Pass app.
 
-pass-cli encrypts its stored session with a key that it keeps in GNOME Keyring. `environment.d/50-proton-pass.conf` sets `PROTON_PASS_LINUX_KEYRING=dbus` for the systemd user units and the whole Hyprland session. `pam/greetd` unlocks the `login` keyring with the login password. The agent starts with `graphical-session.target`, after that unlock. pass-cli's default kernel keyring is cleared on reboot, and pass-cli then deletes the session (see [Troubleshooting](#the-ssh-agent-is-logged-out-after-a-reboot)). Setting up a machine:
+pass-cli encrypts its stored session with a key that it keeps in GNOME Keyring. `environment.d/50-proton-pass.conf` sets `PROTON_PASS_LINUX_KEYRING=dbus` for the systemd user units and the whole Hyprland session. `system/pam/greetd` unlocks the `login` keyring with the login password. The agent starts with `graphical-session.target`, after that unlock. pass-cli's default kernel keyring is cleared on reboot, and pass-cli then deletes the session (see [Troubleshooting](#the-ssh-agent-is-logged-out-after-a-reboot)). Setting up a machine:
 
 ```bash
 sudo pacman -S --needed gnome-keyring
-sudo install -m 0644 pam/greetd /etc/pam.d/greetd
+sudo install -m 0644 system/pam/greetd /etc/pam.d/greetd
 stow --no-folding --target="$HOME" proton-pass
 # Log out and back in: PAM creates the login keyring and the session gets the environment.
 pass-cli login    # full account, once, to create the token
@@ -490,13 +510,26 @@ journalctl -b -g 'authentication failure|conversation failed|faillock' -o short-
 faillock --user $USER --reset   # no root needed
 ```
 
-`pam/hyprlock` removes faillock from the locker's stack, so unrelated failures can't lock a live session: `sudo install -m 0644 pam/hyprlock /etc/pam.d/hyprlock`. Run package managers in a real terminal, not a detached shell.
+`system/pam/hyprlock` removes faillock from the locker's stack, so unrelated failures can't lock a live session: `sudo install -m 0644 system/pam/hyprlock /etc/pam.d/hyprlock`. Run package managers in a real terminal, not a detached shell.
 
 ### The SSH agent is logged out after a reboot
 
 `journalctl --user -u proton-pass-agent` shows `Local encryption key not found but local data exists. Forcing logout`, then `This operation requires an authenticated client` every 10 seconds. pass-cli could not read its session key, so it deleted the session. Common causes:
 
 - `PROTON_PASS_LINUX_KEYRING` is not `dbus` for that run. Check `systemctl --user show-environment` and `echo $PROTON_PASS_LINUX_KEYRING`. A single `pass-cli` command without it looks in the kernel keyring and logs out.
-- The `login` keyring is locked or missing. Its password must match the login password, and `/etc/pam.d/greetd` must contain the `pam_gnome_keyring` lines from `pam/greetd`. Check with `busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked`.
+- The `login` keyring is locked or missing. Its password must match the login password, and `/etc/pam.d/greetd` must contain the `pam_gnome_keyring` lines from `system/pam/greetd`. Check with `busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked`.
 
 Fix the cause, then sign in again with the token (see [Secrets](#secrets)) and run `systemctl --user restart proton-pass-agent`.
+
+### Screen sharing fails
+
+Apps share the screen through `xdg-desktop-portal-hyprland` and PipeWire. If only one app fails, check that app first: it must run as a native Wayland client to share anything but XWayland windows.
+
+```bash
+hyprctl clients -j | jq '.[] | {class, xwayland}'   # xwayland must be false
+systemctl --user status pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-hyprland
+journalctl --user -b -u xdg-desktop-portal -u xdg-desktop-portal-hyprland -u pipewire -u wireplumber
+systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE)='
+```
+
+UWSM exports these variables, so don't add `dbus-update-activation-environment` or set them by hand, as older guides suggest. Don't install `xdg-desktop-portal-wlr` either.

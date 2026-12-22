@@ -5,7 +5,7 @@
 
 // --- System stats ---------------------------------------------------------
 
-// Yellow and red thresholds per reading (docs/desktop-shell/SPEC-bar.md).
+// [yellow, red] thresholds per reading.
 const thresholds = {
     cpu: [80, 95],
     memory: [80, 90],

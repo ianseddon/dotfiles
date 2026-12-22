@@ -1,6 +1,6 @@
 # PR and agent-authored review
 
-Hunk reviews my own agents' changes; tuicr reviews other people's PRs. The herdr TUI's review flow (herdr-pickr link actions and herdr-hunk-diff) was retired with the TUI on 2026-11-26 and remains in Git history.
+Hunk reviews my own agents' changes; tuicr reviews other people's PRs.
 
 ## Other people's PRs
 

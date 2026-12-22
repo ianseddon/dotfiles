@@ -21,7 +21,7 @@ For a named configuration-file block, create or edit that file with `nano` and c
 | Remote access | Tailscale SSH; no public SSH port or enabled OpenSSH server |
 | Login shell | Arch's `/bin/fish` (pacman), so login never depends on a Nix generation |
 | Locale / time | `en_US.UTF-8`, US console keymap, `America/Montreal` |
-| Development | The adjacent `nix/` flake, including rootless Docker as a user service; no desktop, Home Manager, or copied agent state |
+| Development | This repository's Nix flake, including rootless Docker as a user service; no desktop, Home Manager, or copied agent state |
 
 The timezone/locale match the current workstation. Change them if desired. `/home`, `/nix`, and the ordinary `/boot` directory live inside the encrypted root filesystem. Only signed boot artifacts are placed on the unencrypted ESP. A 2 GiB ESP leaves room for normal and fallback UKIs without dividing the rest of the SSD into fixed-size partitions.
 
@@ -564,7 +564,7 @@ The Nix package/daemon are already installed. Run profile commands as `ian`, **w
 
 ### Install and check
 
-Follow the README's [Bootstrap a machine](README.md#bootstrap-a-machine) with the `m75q` profile, including the `m75q` package and its user services. Then, in a new SSH login:
+Follow the README's [Bootstrap a machine](../README.md#bootstrap-a-machine) with the `m75q` profile, including the `m75q` package and its user services. Then, in a new SSH login:
 
 ```bash
 readlink "$HOME/.nix-profile"
@@ -582,7 +582,7 @@ The stowed `conf.d/nix.fish` puts the profile ahead of `/usr/bin` in every fish 
 
 Authenticate separately with `gh auth login`, `claude`, `codex login`, and pi's `/login`. Use project-pinned package managers, for example `corepack pnpm install --frozen-lockfile` in a Node repository or `uv sync --locked` in a Python repository. The global profile does not replace project lockfiles or install browser/database dependencies.
 
-For profile updates, rollback, and temporary `nix develop` shells, see the [headless Nix README section](README.md#headless-arch-development-host-nix).
+For profile updates and rollback, see [Update and roll back](../README.md#update-and-roll-back).
 
 ## 12. Acceptance checks before removing the console
 
@@ -657,9 +657,7 @@ Do not regenerate the signing keys or run `luksFormat`. Exit the chroot, unmount
 - Bridge Commander remains a separate migration. Do not start a second authoritative writer on this host.
 - This host uses ordinary Arch host administration, not NixOS. The M720q Proxmox homelab is unchanged.
 
-## Sources and verification scope
-
-Primary references:
+## Sources
 
 - [Arch installation guide](https://wiki.archlinux.org/title/Installation_guide)
 - [Arch encrypted-root configuration](https://wiki.archlinux.org/title/Dm-crypt/System_configuration)
@@ -671,15 +669,3 @@ Primary references:
 - [systemd 261.3 enrollment implementation](https://github.com/systemd/systemd/blob/v261.3/src/cryptenroll/cryptenroll-tpm2.c)
 - [Arch systemd-networkd](https://wiki.archlinux.org/title/Systemd-networkd) and [zram](https://wiki.archlinux.org/title/Zram)
 - [Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh) and [device key expiry](https://tailscale.com/docs/features/access-control/key-expiry)
-
-This guide is for a manual installation on the M75q. Container/software-TPM checks are not a hardware boot test. Firmware enrollment, the physical TPM, networking on that machine, and the acceptance reboots must be verified locally before unattended use.
-
-Checked in disposable Arch containers: the fresh unprivileged-user Nix bootstrap; default/fallback UKI builds; Secure Boot signature verification for both UKIs and systemd-boot; cryptographic verification of the embedded PCR11 policy signatures; and inclusion of the TPM initramfs dependencies without private signing keys. All 38 Bash blocks passed syntax checks without executing the installation stages.
-
-Additional checks with systemd 261.3:
-
-- `bootctl install` copied the `.efi.signed` source byte-for-byte to both the normal and fallback bootloader paths. Both installed copies passed signature verification. This used a temporary ESP directory with relaxed filesystem checks and firmware-variable writes disabled, not physical firmware.
-- The guide's TPM enrollment command succeeded against a throwaway LUKS file and software TPM with a genuine UKI `enter-initrd` signature at `/run/systemd/tpm2-pcr-signature.json`, PCR11 advanced through the later boot phases, and PCR15 nonzero.
-- A diagnostic control enabling immediate unseal verification succeeded at the simulated `enter-initrd` phase and rejected the later PCR11 state because no signature authorized it. The guide's explicit PCR15-zero enrollment skips that immediate check; adding `--tpm2-signature` did not change this.
-
-These checks do not claim a physical boot or end-to-end TPM auto-unlock on the M75q.

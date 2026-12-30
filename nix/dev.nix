@@ -166,9 +166,8 @@ with pkgs;
   codex
 
   # Node 24 is the default everywhere, including systemd units, scripts, and
-  # pi's package installs. fnm switches per project from .node-version/.nvmrc
-  # in fish (hooked in conf.d/nix.fish), defaulting to its newest 24.x.
-  fnm
+  # pi's package installs. mise selects project versions in interactive Fish.
+  mise
   # Standalone Corepack supplies pnpm/yarn shims without a bundled copy.
   nodejs-slim_24
   nodejs-slim_24.npm

@@ -30,23 +30,7 @@ if not contains -- $nix_share (string split : -- "$XDG_DATA_DIRS")
     set -gx XDG_DATA_DIRS (string join : $XDG_DATA_DIRS)
 end
 
-# Per-project Node from .node-version/.nvmrc (searched up the tree), else
-# package.json engines, else `fnm default`, the newest installed 24.x. Sourced
-# after the profile so fnm's directory lands in front of Nix's node. Move the
-# default to a new 24.x with `fnm install 24 && fnm default 24`; Nix's own
-# Node 24 still serves everything outside fish (systemd, scripts, pi).
-#
-# Our own hook instead of --use-on-cd, which only fires in a directory that
-# itself holds a version file and, when the pin isn't installed, keeps the
-# previous project's Node. This one installs a missing pin, and falls back
-# to the default rather than a stale version if that fails (e.g. offline).
-if is_human; and command -q fnm
-    fnm env --version-file-strategy=recursive --shell fish | source
-
-    function _fnm_autoload_hook --on-variable PWD --description 'Use the directory\'s pinned Node'
-        status --is-command-substitution; and return
-        fnm use --silent-if-unchanged --install-if-missing --log-level=error
-        or fnm use default --silent-if-unchanged --log-level=quiet
-    end
-    _fnm_autoload_hook
+# Keep scripts and agents on the Nix profile's Node 24.
+if is_human; and command -q mise
+    mise activate fish | source
 end

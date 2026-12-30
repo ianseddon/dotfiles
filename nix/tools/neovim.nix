@@ -64,7 +64,7 @@ let
   # Tools Neovim invokes by name: LSP servers (nvim/.config/nvim/lsp/*.lua),
   # conform formatters (lua/plugins/conform.lua), and fzf-lua helpers.
   # Appended via --suffix PATH so project-local versions (node_modules/.bin,
-  # fnm, uv, nix develop) always win.
+  # mise, uv, nix develop) always win.
   tools = with pkgs; [
     basedpyright
     bat

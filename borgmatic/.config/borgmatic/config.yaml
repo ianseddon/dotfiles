@@ -27,12 +27,12 @@ exclude_patterns:
     - ~/.local/share/Trash
     # Transient. Move anything worth keeping out of Downloads.
     - ~/Downloads
-    # Package stores and toolchains. Nix, pacman, fnm, uv, and rustup reinstall them.
+    # Package stores and toolchains. Nix, pacman, mise, uv, and rustup reinstall them.
     - ~/.npm
     - ~/.bun
     - ~/.yarn
     - ~/.local/share/pnpm
-    - ~/.local/share/fnm
+    - ~/.local/share/mise/installs
     - ~/.local/share/uv
     - ~/.local/share/virtualenv
     - ~/.rustup

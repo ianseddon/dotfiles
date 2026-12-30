@@ -44,10 +44,10 @@ fish's universal variables (`~/.config/fish/fish_variables`) stay out of the rep
 `nix/` provides the development tools as a user profile on `x86_64-linux`. It is not an Arch installer or a NixOS configuration.
 
 - **Arch owns:** the kernel, hardware, networking, the Nix daemon, OpenSSH, Tailscale, the desktop session, and the login shell (`/bin/fish` from pacman, so a login never depends on a Nix generation).
-- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex, Antigravity CLI), Node 24 with npm and Corepack, Bun, uv, fnm, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
+- **Nix owns:** every development tool, listed in `nix/dev.nix`: git and gh (with its extensions), worktrunk, Hunk, tuicr, the agents (pi, Claude Code, codex, Antigravity CLI), Node 24 with npm and Corepack, Bun, uv, mise, the AWS CLI, OpenTofu and SOPS for the homelab, linters, and the rest. `nix/hosts/m75q.nix` adds rootless Docker, herdr-core, and the legacy herdr TUI.
 - **Stow owns:** the dotfile symlinks. No Home Manager.
 
-A tool belongs in `dev.nix` when every machine uses it. Python is uv's (per-project interpreters, `uv tool`); Node is fnm's per project (`.node-version`, `.nvmrc`, `engines`), falling back to `fnm default`, the newest 24.x. Nix's Node 24 serves everything outside fish.
+A tool belongs in `dev.nix` when every machine uses it. uv manages Python interpreters and tools. In interactive Fish, mise defaults to Node 24 and reads project versions from `.node-version`, `.nvmrc` and `.tool-versions`. For projects that specify only `engines.node`, mise uses the default. Scripts and services get Node 24 from Nix.
 
 nixpkgs is the only flake input that moves on its own, so `nix flake update` advances everything. pi is the exception: it comes from its repository at a release tag (`inputs.pi.url` in `flake.nix`), because nixpkgs trails its releases and its main branch often doesn't build.
 
@@ -74,7 +74,7 @@ git config filter.pi-settings.smudge cat
 mkdir -p ~/.config/{worktrunk,herdr-core,hunk,pi} ~/.pi/agent ~/.claude ~/.gemini/{antigravity-cli,config}
 stow --no-folding --target="$HOME" nix fish atuin direnv git gh-dash lazygit bat fd nvim pi claude codex antigravity herdr-core worktrunk hunk
 stow --target="$HOME" agents gh tuicr
-fnm install 24 && fnm default 24
+mise install node
 ```
 
 The M75q also stows `m75q` and, while firstmate needs the herdr TUI, `herdr` (both `--no-folding`, after `mkdir -p ~/.config/herdr`). It starts its user services; lingering runs them without a login:

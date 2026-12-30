@@ -50,6 +50,39 @@ let
         --set-default AGENT_BROWSER_EXECUTABLE_PATH ${pkgs.chromium}/bin/chromium
     '';
   };
+  # The homelab lockfile needs mise 2026.12.14 or later. Use its CI release
+  # until nixpkgs catches up, then remove this fallback.
+  mise =
+    if pkgs.lib.versionAtLeast pkgs.mise.version "2026.12.14" then
+      pkgs.mise
+    else
+      pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+        pname = "mise";
+        version = "2026.12.19";
+        src = pkgs.fetchurl {
+          url = "https://github.com/jdx/mise/releases/download/v${finalAttrs.version}/mise-v${finalAttrs.version}-linux-x64-musl.tar.gz";
+          hash = "sha256-OwrviMO+4pRUuy3AUEA5VeV1Yz7yF6d9K9LgCwrMrgs=";
+        };
+        nativeBuildInputs = [ pkgs.installShellFiles ];
+        dontStrip = true;
+        dontPatchELF = true;
+        doInstallCheck = true;
+        installCheckPhase = ''
+          "$out/bin/mise" --version | grep -F "${finalAttrs.version}"
+        '';
+        installPhase = ''
+          install -Dm755 bin/mise "$out/bin/mise"
+          installManPage man/man1/mise.1
+          mkdir -p "$out/lib/mise"
+          touch "$out/lib/mise/.disable-self-update"
+          export HOME=$TMPDIR
+          installShellCompletion --cmd mise \
+            --bash <("$out/bin/mise" completion bash) \
+            --fish <("$out/bin/mise" completion fish) \
+            --zsh <("$out/bin/mise" completion zsh)
+        '';
+      });
+
   neovim = import ./tools/neovim.nix { inherit pkgs; };
   # gh extensions from nixpkgs instead of `gh extension install`, so they move
   # with `nix flake update`. gh only looks in ~/.local/share/gh/extensions,
